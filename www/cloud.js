@@ -47,7 +47,7 @@ function loginPage(){
  if(ME)return `<div class="card onb"><h2>Siz tizimdasiz</h2><p class="muted">${esc(ME.name)} · ***${esc(ME.phone)}</p><div class="flex" style="margin-top:16px"><a class="btn" href="#/home">Kabinetga o‘tish</a><button class="btn sec" data-act="logout">Chiqish</button></div></div>`;
  return `<div class="card onb"><h2 style="margin-bottom:6px">Hisobingizga kiring</h2><p class="muted small" style="margin-bottom:18px">Jarayoningiz har qanday qurilmada saqlanib qoladi.</p>
  <form data-form="login" class="form"><div><label for="lp">Telefon raqam</label><input id="lp" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="90 123 45 67"></div>
- <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password" required minlength="6"></div>
+ <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password"></div>
  <div class="flex between"><a href="#/start">Hisob ochish</a><button class="btn">${spin('login','Kirish','Kirilmoqda…')}</button></div></form></div>`;
 }
 PAGES.login=loginPage;
@@ -699,7 +699,7 @@ function authPage(){
   ${regKind!=='learner'?`<div><label for="rab">${regKind==='employer'?'Faoliyatingiz va qanday mutaxassis kerak':'Tajribangiz va qaysi sohada yordam bera olasiz'}</label><textarea id="rab" name="about" rows="3" required maxlength="600"></textarea></div><div><label for="rct">Aloqa (Telegram yoki sayt, ixtiyoriy)</label><input id="rct" name="contact" maxlength="120"></div><p class="small muted">${regKind==='employer'?'Ish beruvchi':'Mentor'} hisobini admin tekshirib tasdiqlaydi. Tasdiqlangach, kirganingizda o‘z sahifangiz ochiladi.</p>`:'<p class="small muted">Keyin AI siz bilan qisqa suhbat qilib, profilingizni to‘ldiradi.</p>'}
   <button class="btn lg">${spin('reg','Ro‘yxatdan o‘tish','Yuborilmoqda…')}</button></form>`
  :`<form data-form="login" class="form"><div><label for="lp">Telefon raqam</label><input id="lp" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="90 123 45 67"></div>
-  <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password" required minlength="6"></div>
+  <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password"></div>
   <button class="btn lg">${spin('login','Kirish','Kirilmoqda…')}</button><p class="small muted">Hisobingiz yo‘qmi? <button type="button" class="linkb" data-act="atab" data-v="up">Ro‘yxatdan o‘ting</button></p></form>`}</div>`}
 PAGES.login=()=>{return authPage()};
 PAGES.register=()=>{authTab='up';return authPage()};

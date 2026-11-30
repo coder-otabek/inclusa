@@ -162,6 +162,8 @@ def event(uid, kind, c=None):
 ADMINS = {int(x) for x in os.environ.get("INCLUSA_ADMINS", "").split(",") if x.strip().isdigit()}
 # admin telefon raqami bo‘yicha ham belgilanadi (hisob qayta ochilsa ham admin bo‘lib qoladi)
 ADMIN_PHONES = {x.strip() for x in os.environ.get("INCLUSA_ADMIN_PHONES", "").split(",") if x.strip()}
+# test hisoblar: parolsiz kiriladi
+TEST_PHONES = {x.strip() for x in os.environ.get("INCLUSA_TEST_PHONES", "").split(",") if x.strip()}
 
 
 def is_admin(u):
@@ -231,7 +233,7 @@ async def login(request):
     phone = norm_phone(b.get("phone"))
     with db() as c:
         u = c.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
-    if not u or not check_pw(str(b.get("password") or ""), u["pw"]):
+    if not u or (phone not in TEST_PHONES and not check_pw(str(b.get("password") or ""), u["pw"])):
         return err("Telefon yoki parol noto‘g‘ri", 401)
     resp = web.json_response({"user": pub_user(u), "state": load_state(u["id"])})
     new_session(resp, u["id"], request)
