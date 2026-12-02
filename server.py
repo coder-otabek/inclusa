@@ -7,12 +7,15 @@ import logging
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
 import time
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
+from email.message import EmailMessage
+from email.utils import formataddr
 
 BASE = Path(__file__).resolve().parent
 WWW = BASE / "www"
@@ -36,6 +39,15 @@ GROQ_URL = "https://api.groq.com/openai/v1"
 PORT = int(os.environ.get("PORT", "8110"))
 COOKIE = "inclusa_sid"
 SESSION_DAYS = 60
+# Gmail SMTP (tasdiqlash kodlari va xabarlar) va Google orqali kirish
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASS = os.environ.get("SMTP_PASS", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "INCLUSA")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+SITE_URL = os.environ.get("SITE_URL", "")
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[a-z]{2,}$")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("inclusa")
@@ -51,6 +63,7 @@ CREATE TABLE IF NOT EXISTS apps(id INTEGER PRIMARY KEY, job_id INTEGER, user_id 
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, user_id INTEGER, kind TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS follows(follower INTEGER, followee INTEGER, created INTEGER, PRIMARY KEY(follower, followee));
 CREATE TABLE IF NOT EXISTS mentor_req(id INTEGER PRIMARY KEY, user_id INTEGER, mentor TEXT, msg TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS codes(email TEXT, kind TEXT, hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0, PRIMARY KEY(email, kind));
 """
 
 
@@ -71,6 +84,10 @@ def init_db():
         if "reply" not in mcols:
             c.execute("ALTER TABLE mentor_req ADD COLUMN reply TEXT")
             c.execute("ALTER TABLE mentor_req ADD COLUMN replied INTEGER")
+        for col, typ in (("email", "TEXT"), ("email_ok", "INTEGER DEFAULT 0"), ("google", "TEXT")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL")
         if "emp" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN emp TEXT")
             # avval e’lon bergan ish beruvchilar avtomatik tasdiqlangan deb olinadi
@@ -136,6 +153,8 @@ def user_of(request):
     with db() as c:
         r = c.execute("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.sid=? AND s.expires>?",
                       (sid, now())).fetchone()
+        if r and gate(r):
+            return None
         if r:
             c.execute("UPDATE users SET seen=? WHERE id=?", (now(), r["id"]))
     return r
@@ -164,9 +183,16 @@ ADMINS = {int(x) for x in os.environ.get("INCLUSA_ADMINS", "").split(",") if x.s
 ADMIN_PHONES = {x.strip() for x in os.environ.get("INCLUSA_ADMIN_PHONES", "").split(",") if x.strip()}
 # test hisoblar: parolsiz kiriladi
 TEST_PHONES = {x.strip() for x in os.environ.get("INCLUSA_TEST_PHONES", "").split(",") if x.strip()}
+# admin email bo‘yicha ham (faqat tasdiqlangan email); yangi arizalar shu manzillarga xabar qilinadi
+ADMIN_EMAILS = {x.strip().lower() for x in os.environ.get("INCLUSA_ADMIN_EMAILS", "").split(",") if x.strip()}
 
 
 def is_admin(u):
+    try:
+        if u["email"] and u["email_ok"] and u["email"] in ADMIN_EMAILS:
+            return True
+    except (IndexError, KeyError):
+        pass
     try:
         return u["id"] in ADMINS or u["phone"] in ADMIN_PHONES
     except (IndexError, KeyError):
@@ -183,8 +209,20 @@ def emp_of(u):
 
 def pub_user(u):
     e = emp_of(u)
-    return {"id": u["id"], "name": u["name"], "role": u["role"], "phone": u["phone"][-4:],
-            "emp": e.get("status", ""), "kind": e.get("kind", "employer" if e else ""), "admin": is_admin(u)}
+    return {"id": u["id"], "name": u["name"], "role": u["role"], "phone": (u["phone"] or "")[-4:],
+            "email": u["email"] or "", "emp": e.get("status", ""), "kind": e.get("kind", "employer" if e else ""), "admin": is_admin(u)}
+
+
+def gate(u):
+    """Ish beruvchi yoki mentor sifatida ro‘yxatdan o‘tganlar admin tasdiqlaguncha kira olmaydi."""
+    e = emp_of(u)
+    if not e.get("signup"):
+        return None
+    if e.get("status") == "pending":
+        return "Hisobingiz admin tasdiqlashini kutmoqda. Tasdiqlangach emailingizga xabar keladi"
+    if e.get("status") == "no":
+        return "Ish beruvchi / mentor arizangiz rad etilgan. Savol bo‘lsa, admin bilan bog‘laning"
+    return None
 
 
 def new_session(resp, uid, request):
@@ -196,33 +234,199 @@ def new_session(resp, uid, request):
 
 
 # ---------------- akkaunt ----------------
+def _send_mail(to, subject, text):
+    m = EmailMessage()
+    m["From"] = formataddr((SMTP_FROM, SMTP_USER))
+    m["To"] = to
+    m["Subject"] = subject
+    m.set_content(text)
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as srv:
+        srv.starttls()
+        srv.login(SMTP_USER, SMTP_PASS)
+        srv.send_message(m)
+
+
+async def send_mail(to, subject, text):
+    if not (SMTP_HOST and SMTP_USER and SMTP_PASS):
+        raise RuntimeError("SMTP sozlanmagan")
+    await asyncio.to_thread(_send_mail, to, subject, text)
+
+
+def mail_later(to, subject, text):
+    """Javobni kutdirmaydigan xabar (admin va foydalanuvchiga bildirish)."""
+    async def go():
+        try:
+            await send_mail(to, subject, text)
+        except Exception as e:  # noqa: BLE001
+            log.warning("mail %s: %s", to, e)
+    if to and SMTP_HOST:
+        asyncio.get_running_loop().create_task(go())
+
+
+CODE_TEXT = {"verify": ("INCLUSA: emailni tasdiqlash kodi", "Ro‘yxatdan o‘tishni yakunlash uchun kod: {code}\n\nKod 15 daqiqa amal qiladi. Agar siz so‘ramagan bo‘lsangiz, bu xatni e’tiborsiz qoldiring."),
+             "reset": ("INCLUSA: parolni tiklash kodi", "Parolni tiklash kodi: {code}\n\nKod 15 daqiqa amal qiladi. Agar siz so‘ramagan bo‘lsangiz, parolingiz o‘zgarmaydi.")}
+
+
+async def send_code(email, kind):
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    subj, text = CODE_TEXT[kind]
+    await send_mail(email, subj, text.format(code=code))
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO codes(email,kind,hash,expires,tries) VALUES(?,?,?,?,0)",
+                  (email, kind, hashlib.sha256(code.encode()).hexdigest(), now() + 900))
+
+
+def take_code(email, kind, code):
+    with db() as c:
+        r = c.execute("SELECT * FROM codes WHERE email=? AND kind=?", (email, kind)).fetchone()
+        if not r or r["expires"] < now() or r["tries"] >= 5:
+            return "Kod eskirgan. Yangi kod so‘rang"
+        c.execute("UPDATE codes SET tries=tries+1 WHERE email=? AND kind=?", (email, kind))
+        if not hmac.compare_digest(r["hash"], hashlib.sha256(str(code or "").strip().encode()).hexdigest()):
+            return "Kod noto‘g‘ri"
+        c.execute("DELETE FROM codes WHERE email=? AND kind=?", (email, kind))
+    return None
+
+
+def norm_email(v):
+    v = str(v or "").strip().lower()[:200]
+    return v if EMAIL_RE.match(v) else ""
+
+
+def signup_emp(b):
+    """Ro‘yxatdan o‘tishdagi ish beruvchi / mentor ma’lumoti; mutaxassis uchun None."""
+    kind = b.get("kind")
+    if kind not in ("employer", "mentor"):
+        return None, None
+    co, about, contact = s(b.get("co"), 80), s(b.get("about"), 600), s(b.get("contact"), 120)
+    if kind == "mentor":
+        co = co or "Mentor"
+    if not co or not about:
+        return None, ("Kompaniya nomi va faoliyatini yozing" if kind == "employer" else "Tajribangiz haqida yozing")
+    return {"kind": kind, "status": "pending", "co": co, "about": about, "contact": contact, "at": now(), "signup": True}, None
+
+
+def tell_admins(u):
+    e = emp_of(u)
+    who = "Ish beruvchi" if e.get("kind") == "employer" else "Mentor"
+    text = (f"Yangi ariza: {who}\n\nIsm: {u['name']}\nEmail: {u['email'] or '-'}\nKompaniya: {e.get('co', '')}\n"
+            f"Faoliyat: {e.get('about', '')}\nAloqa: {e.get('contact', '') or '-'}\n\n"
+            f"Tasdiqlash uchun admin paneldagi «Arizalar» bo‘limini oching{': ' + SITE_URL + '/#/adminroles' if SITE_URL else ''}.")
+    for a in ADMIN_EMAILS:
+        mail_later(a, f"INCLUSA: yangi {who.lower()} arizasi — {u['name']}", text)
+
+
+def session_reply(request, u, extra=None):
+    resp = web.json_response({"user": pub_user(u), "state": load_state(u["id"]), **(extra or {})})
+    new_session(resp, u["id"], request)
+    return resp
+
+
+def after_verify(request, u, state=None):
+    """Email tasdiqlangach: mutaxassis darhol kiradi, ish beruvchi / mentor admin tasdig‘ini kutadi."""
+    if isinstance(state, dict) and not load_state(u["id"]):
+        save_state(u["id"], state)
+    if emp_of(u).get("signup") and emp_of(u).get("status") == "pending":
+        tell_admins(u)
+        return web.json_response({"pending": True, "kind": emp_of(u).get("kind")})
+    if gate(u):
+        return err(gate(u), 403)
+    return session_reply(request, u)
+
+
 async def register(request):
     if limited("reg:" + client_ip(request), 40, 3600):
         return err("Juda ko‘p urinish. Keyinroq qayta urining", 429)
     b = await request.json()
-    phone, name, pw = norm_phone(b.get("phone")), s(b.get("name"), 60), str(b.get("password") or "")
-    role = "employer" if b.get("role") == "employer" else "learner"
-    if not phone:
-        return err("Telefon raqamini to‘g‘ri kiriting (masalan, 90 123 45 67)")
+    email, name, pw = norm_email(b.get("email")), s(b.get("name"), 60), str(b.get("password") or "")
+    if not email:
+        return err("Email manzilini to‘g‘ri kiriting (masalan, ism@gmail.com)")
     if not name:
         return err("Ismingizni kiriting")
     if len(pw) < 6:
         return err("Parol kamida 6 belgidan iborat bo‘lsin")
+    e, bad = signup_emp(b)
+    if bad:
+        return err(bad)
+    with db() as c:
+        old = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if old and old["email_ok"]:
+        return err("Bu email ro‘yxatdan o‘tgan. «Kirish»ni tanlang")
     try:
-        with db() as c:
-            uid = c.execute("INSERT INTO users(phone,name,pw,role,created,seen) VALUES(?,?,?,?,?,?)",
-                            (phone, name, hash_pw(pw), role, now(), now())).lastrowid
-    except sqlite3.IntegrityError:
-        return err("Bu raqam ro‘yxatdan o‘tgan. «Kirish»ni tanlang")
+        await send_code(email, "verify")
+    except Exception as ex:  # noqa: BLE001
+        log.warning("verify mail %s: %s", email, ex)
+        return err("Tasdiqlash kodini yuborib bo‘lmadi. Emailni tekshirib qayta urining", 503)
+    emp = json.dumps(e, ensure_ascii=False) if e else None
+    with db() as c:
+        if old:  # tasdiqlanmagan eski urinish — ma’lumot yangilanadi
+            c.execute("UPDATE users SET name=?, pw=?, emp=?, role='learner' WHERE id=?", (name, hash_pw(pw), emp, old["id"]))
+            uid = old["id"]
+        else:
+            uid = c.execute("INSERT INTO users(email,name,pw,role,created,seen,emp,email_ok) VALUES(?,?,?,?,?,?,?,0)",
+                            (email, name, hash_pw(pw), "learner", now(), now(), emp)).lastrowid
     state = b.get("state")
     if isinstance(state, dict):
         save_state(uid, state)
     event(uid, "register")
+    return web.json_response({"verify": True, "email": email})
+
+
+async def verify_email(request):
+    b = await request.json()
+    email = norm_email(b.get("email"))
+    if limited("vf:" + email, 10, 600):
+        return err("Juda ko‘p urinish. Biroz kuting", 429)
+    bad = take_code(email, "verify", b.get("code"))
+    if bad:
+        return err(bad)
     with db() as c:
-        u = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-    resp = web.json_response({"user": pub_user(u)})
-    new_session(resp, uid, request)
-    return resp
+        c.execute("UPDATE users SET email_ok=1 WHERE email=?", (email,))
+        u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if not u:
+        return err("Hisob topilmadi", 404)
+    return after_verify(request, u)
+
+
+async def resend_code(request):
+    b = await request.json()
+    email, kind = norm_email(b.get("email")), ("reset" if b.get("kind") == "reset" else "verify")
+    if not email:
+        return err("Email manzilini to‘g‘ri kiriting")
+    if limited("code:" + email, 3, 600) or limited("codeip:" + client_ip(request), 15, 3600):
+        return err("Kod juda ko‘p so‘raldi. 10 daqiqadan keyin urining", 429)
+    with db() as c:
+        u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    # bor-yo‘qligini oshkor qilmaslik uchun javob har doim bir xil
+    if u and (kind == "reset" and u["email_ok"] or kind == "verify" and not u["email_ok"]):
+        try:
+            await send_code(email, kind)
+        except Exception as ex:  # noqa: BLE001
+            log.warning("code mail %s: %s", email, ex)
+            return err("Xat yuborib bo‘lmadi. Keyinroq urining", 503)
+    return web.json_response({"sent": True})
+
+
+async def reset_pw(request):
+    b = await request.json()
+    email, pw = norm_email(b.get("email")), str(b.get("password") or "")
+    if limited("rs:" + email, 10, 600):
+        return err("Juda ko‘p urinish. Biroz kuting", 429)
+    if len(pw) < 6:
+        return err("Parol kamida 6 belgidan iborat bo‘lsin")
+    bad = take_code(email, "reset", b.get("code"))
+    if bad:
+        return err(bad)
+    with db() as c:
+        c.execute("UPDATE users SET pw=? WHERE email=?", (hash_pw(pw), email))
+        u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        if u:
+            c.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+    if not u:
+        return err("Hisob topilmadi", 404)
+    if gate(u):
+        return web.json_response({"reset": True, "error": gate(u)})
+    return session_reply(request, u)
 
 
 async def login(request):
@@ -230,14 +434,86 @@ async def login(request):
     if limited("login:" + ip, 40, 600):
         return err("Juda ko‘p urinish. 10 daqiqadan keyin urining", 429)
     b = await request.json()
-    phone = norm_phone(b.get("phone"))
+    raw = str(b.get("login") or b.get("email") or b.get("phone") or "").strip()
+    email = norm_email(raw) if "@" in raw else ""
+    phone = "" if email else norm_phone(raw)
     with db() as c:
-        u = c.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
+        if email:
+            u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        elif phone:
+            u = c.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
+        else:
+            u = None
     if not u or (phone not in TEST_PHONES and not check_pw(str(b.get("password") or ""), u["pw"])):
-        return err("Telefon yoki parol noto‘g‘ri", 401)
-    resp = web.json_response({"user": pub_user(u), "state": load_state(u["id"])})
-    new_session(resp, u["id"], request)
-    return resp
+        return err("Login yoki parol noto‘g‘ri", 401)
+    if email and not u["email_ok"]:
+        try:
+            await send_code(email, "verify")
+        except Exception as ex:  # noqa: BLE001
+            log.warning("verify mail %s: %s", email, ex)
+        return web.json_response({"verify": True, "email": email}, status=403)
+    if gate(u):
+        return err(gate(u), 403)
+    return session_reply(request, u)
+
+
+async def google_login(request):
+    if not GOOGLE_CLIENT_ID:
+        return err("Google orqali kirish hali sozlanmagan", 503)
+    if limited("g:" + client_ip(request), 30, 600):
+        return err("Juda ko‘p urinish. Biroz kuting", 429)
+    b = await request.json()
+    cred = str(b.get("credential") or "")
+    try:
+        async with request.app["http"].get("https://oauth2.googleapis.com/tokeninfo", params={"id_token": cred},
+                                           timeout=aiohttp.ClientTimeout(total=15)) as r:
+            info = await r.json(content_type=None)
+            ok = r.status == 200
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        return err("Google bilan bog‘lanib bo‘lmadi. Qayta urining", 502)
+    if not ok or info.get("aud") != GOOGLE_CLIENT_ID or info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        return err("Google tasdig‘i yaroqsiz", 401)
+    email = norm_email(info.get("email"))
+    if not email or str(info.get("email_verified")).lower() != "true":
+        return err("Google emaili tasdiqlanmagan", 400)
+    sub = str(info.get("sub") or "")
+    with db() as c:
+        u = c.execute("SELECT * FROM users WHERE google=? OR email=? ORDER BY google=? DESC", (sub, email, sub)).fetchone()
+    if u:
+        with db() as c:
+            c.execute("UPDATE users SET google=?, email_ok=1, email=COALESCE(email, ?) WHERE id=?", (sub, email, u["id"]))
+            u = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+        if gate(u):
+            return err(gate(u), 403)
+        return session_reply(request, u)
+    # yangi hisob: ro‘yxatdan o‘tish sahifasida tanlangan rol bilan
+    e, bad = signup_emp(b)
+    if bad:
+        return err(bad)
+    name = s(info.get("name"), 60) or email.split("@")[0]
+    with db() as c:
+        uid = c.execute("INSERT INTO users(email,email_ok,google,name,pw,role,created,seen,emp) VALUES(?,1,?,?,?,?,?,?,?)",
+                        (email, sub, name, "", "learner", now(), now(), json.dumps(e, ensure_ascii=False) if e else None)).lastrowid
+        u = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    event(uid, "register")
+    return after_verify(request, u, b.get("state"))
+
+
+@need_user
+async def set_phone(request):
+    u = request["user"]
+    b = await request.json()
+    raw = str(b.get("phone") or "").strip()
+    phone = norm_phone(raw) if raw else None
+    if raw and not phone:
+        return err("Telefon raqamini to‘g‘ri kiriting (masalan, 90 123 45 67)")
+    try:
+        with db() as c:
+            c.execute("UPDATE users SET phone=? WHERE id=?", (phone, u["id"]))
+            r = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+    except sqlite3.IntegrityError:
+        return err("Bu raqam boshqa hisobga bog‘langan")
+    return web.json_response({"user": pub_user(r)})
 
 
 async def logout(request):
@@ -253,8 +529,8 @@ async def logout(request):
 async def me(request):
     u = user_of(request)
     if not u:
-        return web.json_response({"user": None, "ai": bool(GROQ_KEY)})
-    return web.json_response({"user": pub_user(u), "state": load_state(u["id"]), "ai": bool(GROQ_KEY)})
+        return web.json_response({"user": None, "ai": bool(GROQ_KEY), "google": GOOGLE_CLIENT_ID})
+    return web.json_response({"user": pub_user(u), "state": load_state(u["id"]), "ai": bool(GROQ_KEY), "google": GOOGLE_CLIENT_ID})
 
 
 @need_user
@@ -318,6 +594,8 @@ JOB_FIELDS = {"co": 80, "title": 120, "type": 20, "skill": 40, "pay": 60, "fmt":
 def job_out(r, extra=None):
     d = json.loads(r["data"])
     d.update(id="e" + str(r["id"]), owner=r["user_id"], created=r["created"], real=True)
+    if "owner_name" in r.keys():
+        d.update(ownerName=r["owner_name"] or "")
     if extra:
         d.update(extra)
     return d
@@ -325,7 +603,10 @@ def job_out(r, extra=None):
 
 async def list_jobs(request):
     with db() as c:
-        rows = c.execute("SELECT * FROM jobs WHERE active=1 ORDER BY id DESC LIMIT 200").fetchall()
+        rows = c.execute("SELECT j.*, u.name AS owner_name, u.role AS owner_role, u.phone AS owner_phone, u.email AS owner_email, u.email_ok AS owner_email_ok, u.id AS uid "
+                         "FROM jobs j JOIN users u ON u.id=j.user_id WHERE j.active=1 ORDER BY j.id DESC LIMIT 200").fetchall()
+    # faqat tasdiqlangan ish beruvchi (yoki admin) e’lonlari ko‘rinadi
+    rows = [r for r in rows if r["owner_role"] == "employer" or is_admin({"id": r["uid"], "phone": r["owner_phone"], "email": r["owner_email"], "email_ok": r["owner_email_ok"]})]
     return web.json_response({"jobs": [job_out(r) for r in rows]})
 
 
@@ -510,13 +791,22 @@ async def admin_employers(request):
             e.update(status="ok" if b.get("ok") else "no", decided=now())
             c.execute("UPDATE users SET emp=?, role=? WHERE id=?",
                       (json.dumps(e, ensure_ascii=False), e.get("kind", "employer") if b.get("ok") else r["role"], uid))
+        who = "mentor" if e.get("kind") == "mentor" else "ish beruvchi"
+        if r["email"] and r["email_ok"]:
+            if b.get("ok"):
+                mail_later(r["email"], "INCLUSA: hisobingiz tasdiqlandi",
+                           f"Assalomu alaykum, {r['name']}!\n\nINCLUSA admini {who} hisobingizni tasdiqladi. Endi tizimga kirishingiz mumkin"
+                           f"{': ' + SITE_URL + '/#/login' if SITE_URL else '.'}")
+            else:
+                mail_later(r["email"], "INCLUSA: arizangiz bo‘yicha qaror",
+                           f"Assalomu alaykum, {r['name']}!\n\nAfsuski, {who} arizangiz hozircha tasdiqlanmadi. Savollar bo‘lsa, shu xatga javob yozing.")
     with db() as c:
-        rows = c.execute("SELECT id, name, emp FROM users WHERE emp IS NOT NULL AND emp != ''").fetchall()
+        rows = c.execute("SELECT id, name, emp, email FROM users WHERE emp IS NOT NULL AND emp != ''").fetchall()
     out = []
     for r in rows:
         e = emp_of(r)
         if e.get("co"):
-            out.append({"id": r["id"], "name": r["name"], "kind": e.get("kind", "employer"),
+            out.append({"id": r["id"], "name": r["name"], "kind": e.get("kind", "employer"), "email": r["email"] or "",
                         **{k: e.get(k, "") for k in ("status", "co", "about", "contact", "at")}})
     out.sort(key=lambda x: (x["status"] != "pending", -(x["at"] or 0)))
     return web.json_response({"items": out})
@@ -1167,6 +1457,11 @@ def make_app():
     r.add_get("/api/health", health)
     r.add_post("/api/register", register)
     r.add_post("/api/login", login)
+    r.add_post("/api/verify", verify_email)
+    r.add_post("/api/code", resend_code)
+    r.add_post("/api/reset", reset_pw)
+    r.add_post("/api/auth/google", google_login)
+    r.add_post("/api/profile/phone", set_phone)
     r.add_post("/api/logout", logout)
     r.add_get("/api/me", me)
     r.add_delete("/api/me", delete_me)

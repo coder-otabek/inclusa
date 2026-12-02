@@ -5,9 +5,9 @@ const api=async(path,o={})=>{
  const r=await fetch('/api/'+path,{method:o.method||(o.body!==undefined?'POST':'GET'),headers:o.body!==undefined&&!(o.body instanceof Blob)?{'Content-Type':'application/json'}:o.type?{'Content-Type':o.type}:{},
   body:o.body instanceof Blob?o.body:o.body!==undefined?JSON.stringify(o.body):undefined,credentials:'same-origin'});
  let d={};try{d=await r.json()}catch(e){}
- if(!r.ok)throw Object.assign(new Error(d.error||(r.status>=500?'Server javob bermadi. Birozdan keyin urining':'Xato')),{status:r.status});
+ if(!r.ok)throw Object.assign(new Error(d.error||(r.status>=500?'Server javob bermadi. Birozdan keyin urining':'Xato')),{status:r.status,data:d});
  return d};
-let ME=null,AI=false,pushT=null,REAL=[],APPS={mine:[],incoming:[],jobs:[]},IMPACT=null,busy={},recOn=false,ready=false;
+let GCID='',ME=null,AI=false,pushT=null,REAL=[],APPS={mine:[],incoming:[],jobs:[]},IMPACT=null,busy={},recOn=false,ready=false;
 const lc=()=>({'Ruscha':'ru','Inglizcha':'en'})[S.lang]||'uz';
 const live=document.createElement('div');live.id='say';live.className='sr';live.setAttribute('aria-live','polite');document.body.append(live);
 const say=t=>{live.textContent='';setTimeout(()=>live.textContent=t,80)};
@@ -23,7 +23,7 @@ window.CLOUD={
  track(k){if(ME)api('track',{body:{kind:k}}).catch(()=>{})},
  wipe(){if(ME&&confirm('Serverdagi hisobingiz ham butunlay o‘chirilsinmi?'))api('me',{method:'DELETE'}).then(()=>{ME=null;toast('Hisob o‘chirildi')}).catch(fail)},
  async afterOnb(d){
-  if(!d.phone||!d.password)return;
+  return; // hisob endi faqat «Ro‘yxatdan o‘tish» (email yoki Google) orqali ochiladi
   try{const r=await api('register',{body:{phone:d.phone,name:d.name,password:d.password,state:S}});ME=r.user;notify('Hisob ochildi. Endi istalgan qurilmadan kirishingiz mumkin');toast('Hisob ochildi');loadApps()}
   catch(e){
    // raqam band bo‘lsa — o‘sha raqam va parol bilan kirib ko‘ramiz, yangi tanishuv ma’lumotini saqlab qolamiz
@@ -240,7 +240,7 @@ ACT.simport=d=>{const x=S.sims.find(s=>s.id===d.v);if(!x)return;S.projects.push(
 /* ---------- ishlar va AI moslash ---------- */
 const isReal=id=>REAL.some(j=>j.id===id);
 
-const allJobs=()=>[...REAL,...SAMPLE_JOBS.map(j=>({...j,sample:true}))];
+const allJobs=()=>REAL;
 const appOf=j=>j.sample?S.apps.find(a=>a.job===j.id):APPS.mine.find(a=>a.job===j.id);
 window.jobList=function(){
  const m=S.match||{};
@@ -265,7 +265,7 @@ const dealBox=(a,side)=>{
  return `<div class="deal"><p class="small"><b>${icon('shield')} Xavfsiz bitim</b>${amt?' · '+esc(amt):''}</p>${a.deal?.amount?`<p class="small muted">INCLUSA xizmat haqi 10% — ${esc(money(a.deal.amount*.1))}, faqat bitim muvaffaqiyatli yakunlansa olinadi. Beta: to‘lov tizimi hali ulanmagan, pul o‘tkazilmaydi.</p>`:''}<ol class="dsteps">${steps.map((x,i)=>`<li class="${i<=k?'on':''}">${esc(x)}</li>`).join('')}</ol>${st==='Nizo ochildi'?'<p class="small" style="color:var(--warn)">Nizo ochildi: pul hech kimga o‘tkazilmaydi, INCLUSA moderatori ko‘rib chiqadi (namuna jarayon).</p>':''}<div class="flex">${btn}</div></div>`};
 PAGES.jobs=function(){
  const local=S.apps.map(a=>({...a,jobTitle:jobById(a.job)?.title||'',sample:true})),mine=[...APPS.mine,...local];
- return head(`Haqiqiy e’lonlar: ${REAL.length} · namuna: ${SAMPLE_JOBS.length}`,`<button class="btn sm" data-act="match" ${busy.match?'disabled':''}>${icon('spark')}${spin('match','AI bilan moslash','AI solishtirmoqda…')}</button>`)+`<div class="stack">
+ return head(`Ish beruvchilarning e’lonlari: ${REAL.length}`,`<button class="btn sm" data-act="match" ${busy.match?'disabled':''}>${icon('spark')}${spin('match','AI bilan moslash','AI solishtirmoqda…')}</button>`)+`<div class="stack">
  ${mine.length?`<section class="card"><h2 style="margin-bottom:16px">Arizalarim</h2><ul class="list">${mine.map(a=>`<li><div class="flex between"><div><b>${esc(a.jobTitle)}</b><p class="small muted">${esc(a.date)}${a.projects?.length?' · biriktirildi: '+a.projects.map(p=>esc(p.title||p)).join(', '):''}${a.sample?' · namuna':''}</p></div><div class="flex"><span class="tag">${esc(a.status)}</span>${['Qaytarib olindi','Rad etildi','Qabul qilindi'].includes(a.status)?'':`<button class="btn text sm" data-act="withdraw" data-v="${esc(a.job)}">Qaytarib olish</button>`}</div></div>${a.sample?'':dealBox(a,'me')}</li>`).join('')}</ul></section>`:''}
  ${S.projects.length?`<fieldset><legend>Arizaga biriktiriladigan loyihalar</legend>${choices('attach',S.projects.map(p=>p.title),true)}</fieldset>`:''}
  <div class="grid" id="jobs" aria-live="polite">${jobList()}</div></div>`};
@@ -366,7 +366,7 @@ ACT.mentor=d=>{_mentor(d);if(ME)api('mentor',{body:{mentor:d.v}}).catch(()=>{})}
 PAGES.impact=function(){
  if(!IMPACT){loadImpact();return '<p class="muted">Yuklanmoqda…</p>'}
  const x=IMPACT,c=[['Ro‘yxatdan o‘tganlar',x.users],['Ta’lim olganlar',x.learned],['Amaliy ish bajarganlar',x.tasks],['Portfolio yaratganlar',x.portfolios],['Inklyuziv ish beruvchilar',x.employers],['Ish e’lonlari',x.jobs],['Yuborilgan arizalar',x.apps],['Ishga qabul qilinganlar',x.hired],['Xavfsiz to‘lovlar',x.paid],['Suhbat mashqi o‘tganlar',x.interview],['Mentorlik so‘rovlari',x.mentor],['AI yordam so‘rovlari',x.ai]];
- return head('Faqat haqiqiy foydalanuvchilar hisobga olinadi. Namuna e’lonlar kirmaydi.',`<button class="btn sec sm" data-act="impact">Yangilash</button>`)+`<div class="grid impact">${c.map(v=>`<section class="card"><p class="muted small">${v[0]}</p><p class="big">${(+v[1]||0).toLocaleString('ru-RU')}</p></section>`).join('')}</div>
+ return head('Faqat haqiqiy foydalanuvchilar hisobga olinadi.',`<button class="btn sec sm" data-act="impact">Yangilash</button>`)+`<div class="grid impact">${c.map(v=>`<section class="card"><p class="muted small">${v[0]}</p><p class="big">${(+v[1]||0).toLocaleString('ru-RU')}</p></section>`).join('')}</div>
  <section class="card" style="margin-top:16px"><h2>Qanday hisoblanadi?</h2><p class="small muted" style="margin-top:8px">«Ta’lim olganlar» — kamida bitta dars bo‘limini o‘qigan hisoblar. «Amaliy ish» — AI simulyator topshirig‘ini topshirganlar. «Ishga qabul qilinganlar» — ish beruvchi arizani «Qabul qilindi» deb belgilagan holatlar. Mehmon rejimidagi foydalanuvchilar hisobga olinmaydi.</p></section>`};
 ACT.impact=()=>{IMPACT=null;loadImpact()};
 const loadImpact=()=>api('impact').then(r=>{IMPACT=r;if(route()==='impact')update()}).catch(()=>{});
@@ -463,9 +463,9 @@ window.landing=function(){
  <section class="sect"><h2>Boshidan qulay</h2><div class="grid">
   <div class="card"><h3>Siz tanlaysiz</h3><p class="muted small">Katta matn, yuqori kontrast, kam harakat, ovozda o‘qish, ovoz bilan yozish.</p></div>
   <div class="card"><h3>Maxfiylik</h3><p class="muted small">Tashxis so‘ralmaydi. Faqat qanday sharoit qulay ekani.</p></div>
-  <div class="card"><h3>Halollik</h3><p class="muted small">«Namuna» belgili e’lonlar namunaviy. Natijalar paneli faqat haqiqiy foydalanishni sanaydi.</p></div></div></section>
+  <div class="card"><h3>Halollik</h3><p class="muted small">E’lonlarni faqat admin tasdiqlagan ish beruvchilar joylaydi. Natijalar paneli faqat haqiqiy foydalanishni sanaydi.</p></div></div></section>
  <section class="cta"><h2>Bugun birinchi qadamni qo‘ying.</h2><div class="chips"><a class="btn lg" href="#/start">Boshlash</a><a class="btn sec lg" href="#/employer">Buyurtma berish</a></div></section>
- </main><footer>INCLUSA — beta versiya. Raqamlar manbasi yonida ko‘rsatilgan. «Namuna» deb belgilangan e’lonlar namunaviy.</footer></div>`};
+ </main><footer>INCLUSA — beta versiya.</footer></div>`};
 
 /* ---------- ASISTA uslubidagi suyuq dock (telefon pastki menyusi) ---------- */
 let dockX=0;
@@ -568,7 +568,7 @@ window.update=function(){_upd();const m=hpanel.querySelector('[data-h=mic]');if(
 /* ---------- yuklash ---------- */
 const loadJobs=()=>api('jobs').then(r=>{REAL=r.jobs;if(['jobs','employer'].includes(route()))update()}).catch(()=>{});
 const loadApps=()=>ME?api('apps').then(r=>{APPS=r;if(['jobs','employer'].includes(route()))update()}).catch(()=>{}):Promise.resolve();
-api('me').then(r=>{AI=!!r.ai;if(r.user){ME=r.user;if(r.state)S=mergeState(r.state);else{ready=true;CLOUD.push()}}ready=true;render();loadApps()}).catch(()=>{ready=true;render()});
+api('me').then(r=>{AI=!!r.ai;GCID=r.google||'';if(r.user){ME=r.user;if(r.state)S=mergeState(r.state);else{ready=true;CLOUD.push()}}ready=true;render();loadApps()}).catch(()=>{ready=true;render()});
 api('videos').then(v=>{window.LVIDEOS=v;if(route()==='learn')update()}).catch(()=>{});
 loadJobs();
 addEventListener('hashchange',()=>{if(route()==='impact'){IMPACT=null}});
@@ -688,31 +688,69 @@ const _home2=PAGES.home;PAGES.home=function(){return _home2().replace(/<h2 class
 /* ---------- yagona kirish / ro‘yxatdan o‘tish ---------- */
 let authTab='in',regKind='learner';
 const KINDS=[['learner','Mutaxassis','Kasb o‘rganaman, ish va buyurtma qidiraman'],['employer','Ish beruvchi','Mutaxassis qidiraman, e’lon joylayman'],['mentor','Mentor','Tajribam bilan yordam beraman']];
+let authEmail='',authMsg='';
+const gbox=t=>GCID?`<div class="gsign"><div class="gor small muted"><span>yoki</span></div><div id="gbtn" data-text="${t}"></div></div>`:'';
 function authPage(){
- if(ME)return `<div class="card onb"><h2>Siz tizimdasiz</h2><p class="muted">${esc(ME.name)} · ***${esc(ME.phone)}</p><div class="flex" style="margin-top:16px"><a class="btn" href="#/home">Davom etish</a><button class="btn sec" data-act="logout">Chiqish</button></div></div>`;
+ if(ME)return `<div class="card onb"><h2>Siz tizimdasiz</h2><p class="muted">${esc(ME.name)}${ME.email?' · '+esc(ME.email):ME.phone?' · ***'+esc(ME.phone):''}</p><div class="flex" style="margin-top:16px"><a class="btn" href="#/home">Davom etish</a><button class="btn sec" data-act="logout">Chiqish</button></div></div>`;
+ const tabs=t=>`<div class="tabs2" role="tablist"><button type="button" role="tab" aria-selected="${t==='in'}" data-act="atab" data-v="in">Kirish</button><button type="button" role="tab" aria-selected="${t==='up'}" data-act="atab" data-v="up">Ro‘yxatdan o‘tish</button></div>`;
+ if(authTab==='code')return `<div class="card onb auth"><h2>Emailni tasdiqlang</h2><p class="muted small" style="margin:6px 0 14px"><b>${esc(authEmail)}</b> manziliga 6 xonali kod yubordik. Xat ko‘rinmasa, «Spam» papkasini ham tekshiring.</p>
+  <form data-form="vcode" class="form"><div><label for="vc">Tasdiqlash kodi</label><input id="vc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" pattern="[0-9]{6}" placeholder="123456"></div>
+  <button class="btn lg">${spin('vcode','Tasdiqlash','Tekshirilmoqda…')}</button><div class="flex between"><button type="button" class="linkb small" data-act="resend" data-v="verify">${spin('resend','Kodni qayta yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></div></form></div>`;
+ if(authTab==='pending')return `<div class="card onb"><h2>Arizangiz qabul qilindi</h2><p class="muted" style="margin-top:8px">${authMsg||'Hisobingizni admin tekshiradi.'} Tasdiqlangach, <b>${esc(authEmail)}</b> manziliga xat keladi va hisobingiz faollashadi.</p><div class="flex" style="margin-top:14px"><button type="button" class="btn sec" data-act="atab" data-v="in">Kirish sahifasi</button></div></div>`;
+ if(authTab==='forgot')return `<div class="card onb auth"><h2>Parolni tiklash</h2><p class="muted small" style="margin:6px 0 14px">Emailingizga tiklash kodi yuboramiz.</p>
+  <form data-form="forgot" class="form"><div><label for="fe">Email</label><input id="fe" name="email" type="email" autocomplete="email" required value="${esc(authEmail)}"></div>
+  <button class="btn lg">${spin('forgot','Kod yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></form></div>`;
+ if(authTab==='reset')return `<div class="card onb auth"><h2>Yangi parol</h2><p class="muted small" style="margin:6px 0 14px"><b>${esc(authEmail)}</b> manziliga kod yuborildi (agar bu email ro‘yxatdan o‘tgan bo‘lsa).</p>
+  <form data-form="reset" class="form"><div><label for="rc">Kod</label><input id="rc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" placeholder="123456"></div>
+  <div><label for="rnp">Yangi parol (kamida 6 belgi)</label><input id="rnp" name="password" type="password" autocomplete="new-password" required minlength="6"></div>
+  <button class="btn lg">${spin('reset','Parolni saqlash','Saqlanmoqda…')}</button><div class="flex between"><button type="button" class="linkb small" data-act="resend" data-v="reset">${spin('resend','Kodni qayta yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></div></form></div>`;
  const up=authTab==='up';
- return `<div class="card onb auth"><div class="tabs2" role="tablist"><button type="button" role="tab" aria-selected="${!up}" data-act="atab" data-v="in">Kirish</button><button type="button" role="tab" aria-selected="${up}" data-act="atab" data-v="up">Ro‘yxatdan o‘tish</button></div>
+ return `<div class="card onb auth">${tabs(up?'up':'in')}
  ${up?`<form data-form="reg" class="form"><fieldset><legend>Men —</legend><div class="kinds">${KINDS.map(k=>`<label class="kind"><input type="radio" name="kind" value="${k[0]}" ${regKind===k[0]?'checked':''}><span><b>${k[1]}</b><small>${k[2]}</small></span></label>`).join('')}</div></fieldset>
-  <div><label for="rn">Ism va familiya</label><input id="rn" name="name" required maxlength="60" autocomplete="name"></div>
-  <div class="row2"><div><label for="rp">Telefon raqam</label><input id="rp" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="90 123 45 67"></div><div><label for="rw">Parol (kamida 6 belgi)</label><input id="rw" name="password" type="password" autocomplete="new-password" required minlength="6"></div></div>
   ${regKind==='employer'?`<div><label for="rco">Kompaniya yoki tashkilot</label><input id="rco" name="co" required maxlength="80"></div>`:''}
-  ${regKind!=='learner'?`<div><label for="rab">${regKind==='employer'?'Faoliyatingiz va qanday mutaxassis kerak':'Tajribangiz va qaysi sohada yordam bera olasiz'}</label><textarea id="rab" name="about" rows="3" required maxlength="600"></textarea></div><div><label for="rct">Aloqa (Telegram yoki sayt, ixtiyoriy)</label><input id="rct" name="contact" maxlength="120"></div><p class="small muted">${regKind==='employer'?'Ish beruvchi':'Mentor'} hisobini admin tekshirib tasdiqlaydi. Tasdiqlangach, kirganingizda o‘z sahifangiz ochiladi.</p>`:'<p class="small muted">Keyin AI siz bilan qisqa suhbat qilib, profilingizni to‘ldiradi.</p>'}
-  <button class="btn lg">${spin('reg','Ro‘yxatdan o‘tish','Yuborilmoqda…')}</button></form>`
- :`<form data-form="login" class="form"><div><label for="lp">Telefon raqam</label><input id="lp" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="90 123 45 67"></div>
+  ${regKind!=='learner'?`<div><label for="rab">${regKind==='employer'?'Faoliyatingiz va qanday mutaxassis kerak':'Tajribangiz va qaysi sohada yordam bera olasiz'}</label><textarea id="rab" name="about" rows="3" required maxlength="600"></textarea></div><div><label for="rct">Aloqa (Telegram yoki sayt, ixtiyoriy)</label><input id="rct" name="contact" maxlength="120"></div><p class="small muted">${regKind==='employer'?'Ish beruvchi':'Mentor'} hisobi admin tasdiqlagandan keyin faollashadi. Tasdiqlangach emailingizga xabar keladi.</p>`:'<p class="small muted">Keyin AI siz bilan qisqa suhbat qilib, profilingizni to‘ldiradi. Telefon raqamini keyinroq profilda qo‘shasiz.</p>'}
+  <div><label for="rn">Ism va familiya</label><input id="rn" name="name" required maxlength="60" autocomplete="name"></div>
+  <div class="row2"><div><label for="re">Email</label><input id="re" name="email" type="email" autocomplete="email" required placeholder="ism@gmail.com"></div><div><label for="rw">Parol (kamida 6 belgi)</label><input id="rw" name="password" type="password" autocomplete="new-password" required minlength="6"></div></div>
+  <button class="btn lg">${spin('reg','Ro‘yxatdan o‘tish','Yuborilmoqda…')}</button>${gbox('signup_with')}</form>`
+ :`<form data-form="signin" class="form"><div><label for="lp">Email yoki telefon</label><input id="lp" name="login" autocomplete="username" required placeholder="ism@gmail.com"></div>
   <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password"></div>
-  <button class="btn lg">${spin('login','Kirish','Kirilmoqda…')}</button><p class="small muted">Hisobingiz yo‘qmi? <button type="button" class="linkb" data-act="atab" data-v="up">Ro‘yxatdan o‘ting</button></p></form>`}</div>`}
-PAGES.login=()=>{return authPage()};
-PAGES.register=()=>{authTab='up';return authPage()};
-ACT.atab=d=>{authTab=d.v;update();setTimeout(()=>$(authTab==='up'?'#rn':'#lp')?.focus(),30)};
+  <button class="btn lg">${spin('signin','Kirish','Kirilmoqda…')}</button>${gbox('signin_with')}
+  <div class="flex between"><button type="button" class="linkb small" data-act="atab" data-v="forgot">Parolni unutdingizmi?</button><p class="small muted">Hisobingiz yo‘qmi? <button type="button" class="linkb" data-act="atab" data-v="up">Ro‘yxatdan o‘ting</button></p></div></form>`}</div>`}
+PAGES.login=()=>{if(!['in','code','pending','forgot','reset'].includes(authTab))authTab='in';return authPage()};
+PAGES.register=()=>{if(!['up','code','pending'].includes(authTab))authTab='up';return authPage()};
+ACT.atab=d=>{authTab=d.v;if(d.v==='up'&&route()!=='register')location.hash='#/register';else if(d.v==='in'&&route()!=='login')location.hash='#/login';else update();setTimeout(()=>$({up:'#rn',in:'#lp',forgot:'#fe'}[authTab]||'#vc')?.focus(),40)};
 ACT.signup=()=>{authTab='up';location.hash='#/register'};
 document.addEventListener('change',e=>{if(e.target.name==='kind'&&e.target.closest('form[data-form=reg]')){const f=e.target.form,keep=Object.fromEntries(new FormData(f));regKind=e.target.value;update();
- for(const k of ['name','phone','password'])if(keep[k]&&document.querySelector(`form[data-form=reg] [name=${k}]`))document.querySelector(`form[data-form=reg] [name=${k}]`).value=keep[k]}});
-document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.form!=='reg')return;e.preventDefault();e.stopImmediatePropagation();const d=Object.fromEntries(new FormData(f));
- run('reg',async()=>{const kind=d.kind||'learner';
-  const r=await api('register',{body:{phone:d.phone,name:d.name,password:d.password,state:kind==='learner'&&S.user?S:{user:d.name}}});ME=r.user;ready=true;
-  if(kind!=='learner'){const a=await api('employer/apply',{body:{kind,co:d.co||'',about:d.about,contact:d.contact||''}});ME={...ME,emp:a.emp,kind:a.kind};S.user=d.name;save();CLOUD.push();toast('Ariza yuborildi. Admin tasdiqlashini kuting');location.hash='#/apply';return}
-  toast('Hisob ochildi');if(S.user){save();CLOUD.push();location.hash='#/home';return}
-  draft={name:d.name,goal:'',interests:[],acc:[]};step=1;location.hash='#/start'})},true);
+ for(const k of ['name','email','password'])if(keep[k]&&document.querySelector(`form[data-form=reg] [name=${k}]`))document.querySelector(`form[data-form=reg] [name=${k}]`).value=keep[k]}});
+// kirgandan keyin: holatni olish va o‘z sahifasiga o‘tish
+const signedIn=async r=>{ME=r.user;if(r.state)S=mergeState(r.state);else if(S.user){ready=true;CLOUD.push()}ready=true;authTab='in';save();await loadApps();toast('Xush kelibsiz, '+ME.name);
+ if(ROLE()==='learner'&&!S.user){draft={name:ME.name,goal:'',interests:[],acc:[]};step=1;location.hash='#/start';return}
+ location.hash='#/home';setTimeout(guard,50)};
+// server javobi: kod kerak / admin tasdig‘i kutilmoqda / kirildi
+const authReply=async r=>{if(r.verify){authEmail=r.email;authTab='code';update();setTimeout(()=>$('#vc')?.focus(),40);return}
+ if(r.pending){authTab='pending';authMsg=(r.kind==='mentor'?'Mentor':'Ish beruvchi')+' hisobingizni admin tekshiradi.';update();return}
+ if(r.user)await signedIn(r)};
+const authErr=e=>{if(e.data?.verify){authReply(e.data);toast('Avval emailni tasdiqlang: kod yuborildi');return true}return false};
+document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.form;if(!['reg','signin','vcode','forgot','reset'].includes(k))return;e.preventDefault();e.stopImmediatePropagation();const d=Object.fromEntries(new FormData(f));
+ if(k==='reg')run('reg',async()=>{const kind=d.kind||'learner';authEmail=(d.email||'').trim().toLowerCase();
+  await authReply(await api('register',{body:{...d,kind,state:kind==='learner'&&S.user?S:{user:d.name}}}));regKind=kind;toast('Kod emailingizga yuborildi')});
+ if(k==='signin')run('signin',async()=>{try{await authReply(await api('login',{body:d}))}catch(er){if(!authErr(er))throw er}});
+ if(k==='vcode')run('vcode',async()=>{await authReply(await api('verify',{body:{email:authEmail,code:d.code}}))});
+ if(k==='forgot')run('forgot',async()=>{authEmail=(d.email||'').trim().toLowerCase();await api('code',{body:{email:authEmail,kind:'reset'}});authTab='reset';update();setTimeout(()=>$('#rc')?.focus(),40)});
+ if(k==='reset')run('reset',async()=>{const r=await api('reset',{body:{email:authEmail,code:d.code,password:d.password}});if(r.user){toast('Parol yangilandi');await signedIn(r)}else{toast(r.error||'Parol yangilandi',1);authTab='in';update()}})},true);
+ACT.resend=d=>run('resend',async()=>{await api('code',{body:{email:authEmail,kind:d.v}});toast('Kod qayta yuborildi')});
+// Google orqali kirish / ro‘yxatdan o‘tish (Google Identity Services)
+let gsiP=null;
+const gsi=()=>gsiP||(gsiP=new Promise((ok,no)=>{const x=document.createElement('script');x.src='https://accounts.google.com/gsi/client';x.async=true;x.onload=ok;x.onerror=()=>{gsiP=null;no()};document.head.append(x)}));
+const gCallback=resp=>run('google',async()=>{const f=$('form[data-form=reg]'),d=f?Object.fromEntries(new FormData(f)):{};
+ const kind=f?(d.kind||'learner'):'learner';
+ if(kind!=='learner'&&(!d.about||kind==='employer'&&!d.co)){toast('Avval kompaniya va faoliyat maydonlarini to‘ldiring, keyin Google tugmasini bosing',1);return}
+ try{await authReply(await api('auth/google',{body:{credential:resp.credential,kind,co:d.co||'',about:d.about||'',contact:d.contact||'',state:S.user?S:undefined}}))}
+ catch(er){if(er.status===403){authMsg='';toast(er.message,1);return}throw er}});
+const gRender=()=>{const el=$('#gbtn');if(!el||el.dataset.done||!GCID)return;el.dataset.done=1;
+ gsi().then(()=>{if(!el.isConnected)return;google.accounts.id.initialize({client_id:GCID,callback:gCallback,ux_mode:'popup',auto_select:false});
+  google.accounts.id.renderButton(el,{theme:'outline',size:'large',text:el.dataset.text||'continue_with',shape:'pill',width:Math.min(360,el.clientWidth||320),locale:'uz'})}).catch(()=>{el.innerHTML='<p class="small muted">Google tugmasini yuklab bo‘lmadi</p>'})};
+new MutationObserver(gRender).observe(document.getElementById('app'),{childList:true,subtree:true});
 // eski «boshlash» sahifasi: hisobsiz bo‘lsa — ro‘yxatdan o‘tish
 const _onbR=window.onboarding;
 window.onboarding=function(){if(!ME&&step===0){authTab='up';return authPage()}return _onbR()};
@@ -773,6 +811,16 @@ ACT.regas=d=>{regKind=d.v;authTab='up';location.hash='#/register'};
 // profil: ish beruvchi yoki mentor bo‘lish uchun ariza
 const _profR=PAGES.profile;
 PAGES.profile=function(){const h=_profR();return ROLE()==='learner'?h.replace('<button class="btn sec sm" data-act="logout" style="margin-top:12px">Chiqish</button>','<div class="flex" style="margin-top:12px"><a class="btn sec sm" href="#/apply">Ish beruvchi yoki mentor bo‘lish</a><button class="btn sec sm" data-act="logout">Chiqish</button></div>'):h};
+// profil: telefon raqami (ro‘yxatdan o‘tishda so‘ralmaydi, shu yerda qo‘shiladi)
+const _profPh=PAGES.profile;
+PAGES.profile=function(){const h=_profPh();if(!ME)return h;
+ const card=`<section class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Aloqa ma’lumotlari</h2>${ME.email?`<p class="small">Email: <b>${esc(ME.email)}</b></p>`:''}
+ <form data-form="phone" class="form" style="margin-top:10px"><div><label for="pph">Telefon raqam</label><input id="pph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="90 123 45 67" value="${ME.phone?'***'+esc(ME.phone):''}"></div>
+ <p class="small muted">${ME.phone?'Raqam saqlangan. Almashtirish uchun yangisini kiriting.':'Raqam ish beruvchilar va mentorlar siz bilan bog‘lanishi uchun kerak bo‘ladi.'}</p><div><button class="btn sm">${spin('phone','Saqlash','Saqlanmoqda…')}</button></div></form></section>`;
+ return card+h};
+document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.form!=='phone')return;e.preventDefault();e.stopImmediatePropagation();
+ const v=f.elements.phone.value.trim();if(v.startsWith('***')){toast('Yangi raqamni kiriting',1);return}
+ run('phone',async()=>{const r=await api('profile/phone',{body:{phone:v}});ME=r.user;toast(v?'Telefon raqam saqlandi':'Telefon raqam o‘chirildi')})},true);
 })();
 /* bildirishnoma oynasi: tashqariga bosilsa yopiladi */
 document.addEventListener('pointerdown',e=>{if(bell&&!e.target.closest('.bellbox,[data-act=bell]')){bell=false;$('.bellbox')?.remove();$('[data-act=bell]')?.setAttribute('aria-expanded','false')}});

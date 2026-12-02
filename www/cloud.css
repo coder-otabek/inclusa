@@ -239,3 +239,8 @@ html.lens-on .shell input,html.lens-on .shell select,html.lens-on .shell textare
  html.nav-open .helpfab{display:none}
 }
 @media (max-width:640px){.side.open .nav a[aria-current="page"]{background:color-mix(in srgb,var(--blue) 22%,transparent);border-radius:12px;color:var(--text)}}
+/* Google orqali kirish */
+.gsign{display:grid;gap:10px;justify-items:center;margin-top:4px}
+.gor{display:flex;align-items:center;gap:10px;width:100%}
+.gor::before,.gor::after{content:"";flex:1;height:1px;background:currentColor;opacity:.25}
+#gbtn{width:100%;max-width:360px;min-height:44px;display:flex;justify-content:center}
