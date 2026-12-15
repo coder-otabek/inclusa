@@ -374,3 +374,4 @@ html.lens-on .shell input,html.lens-on .shell select,html.lens-on .shell textare
 .cfm{font-size:1.125rem;line-height:1.5;font-weight:600;margin:0 0 18px}
 .cfa{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .btn.danger{background:var(--error);border-color:var(--error);color:#1a0505}
+.cvid summary{display:flex;gap:8px;align-items:center}.cvid summary svg{width:18px;height:18px;color:var(--blue-text);flex:none}
