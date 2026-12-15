@@ -204,6 +204,33 @@ window.learn=PAGES.learn=function(){
  h=h.replace(/<form data-form="video"[\s\S]*?<\/form>/,'').replace(/<p class="small muted">(<a href="https:\/\/www\.youtube\.com[^"]*"[^>]*>)YouTube’da ochish<\/a> · Video tahlil qilinmaydi\. Yordamchi va test quyidagi dars matniga tayanadi\.<\/p>/,(m,a)=>lv?`<p class="small muted vcred">Video: ${esc(lv.author)} · ${a}YouTube’da ko‘rish</a></p>`:'').replace(/<p class="small muted">Video tahlil qilinmaydi\. Yordamchi va test quyidagi dars matniga tayanadi\.<\/p>/,'');const key=S.cur+':'+open,sim=(S.simp||{})[key];
  h=h.replace(`${icon('volume')}Tinglash</button></div>`,`${icon('volume')}Tinglash</button><button class="btn sec sm" data-act="simp" data-v="${open}" ${busy.simp?'disabled':''}>${spin('simp','Soddaroq tushuntir','…')}</button></div>${sim?`<div class="simp" role="region" aria-label="Soddalashtirilgan matn"><p class="eyebrow">Sodda tilda · AI</p><p>${esc(sim.text).replace(/\n/g,'<br>')}</p>${sim.words?.length?`<dl>${sim.words.map(w=>`<dt>${esc(w.w)}</dt><dd>${esc(w.m)}</dd>`).join('')}</dl>`:''}<button class="btn sec sm" data-act="speaktext" data-v="${esc(key)}">${icon('volume')}Tinglash</button></div>`:''}`);
  return h};
+/* ---------- yo‘nalish bo‘yicha dars: har kim o‘z yo‘nalishini tanlaydi, shunga mos video chiqadi ---------- */
+const myDir=()=>S.dir||(S.interests||[]).find(a=>AREAS.includes(a))||'';
+const dirLesson=a=>LESSONS.find(l=>l.area===a);
+const DEMO=`<p class="demo-note" role="note"><span class="tag warnt">Demo video</span><span>Bu namunaviy video YouTube’dan olingan. Asosiy darsni AI ustoz o‘tadi.</span></p>`;
+const dirBar=dir=>`<div class="dirbar"><label for="dsel">Yo‘nalishingiz</label><select id="dsel" data-dir>${['',...AREAS].map(a=>`<option value="${esc(a)}" ${a===dir?'selected':''}>${a?esc(a):'Yo‘nalishni tanlang'}</option>`).join('')}</select></div>`;
+const _learnD=window.learn;
+window.learn=PAGES.learn=function(){
+ const dir=myDir(),les=dirLesson(dir);
+ if(les&&S.cur!==les.id)pickLesson(les.id);
+ if(dir&&!les){const v=(window.LVIDEOS?._areas||{})[dir],seen=(S.dirSeen||{})[dir];
+  return dirBar(dir)+`<div class="lhead"><p class="area">${esc(dir)} · Boshlang‘ich</p><h2 class="ltitle">${esc(dir)}: birinchi video dars</h2></div>
+  <div class="player">${v?`<iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${esc(dir)} bo‘yicha demo video" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`:`<div><p>Video yuklanmoqda…</p></div>`}</div>
+  ${DEMO}${v?`<p class="small muted vcred">Video: ${esc(v.author)} · <a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">YouTube’da ko‘rish</a></p>`:''}
+  <section class="card dircard"><p>Bu yo‘nalish bo‘yicha to‘liq darslarni AI ustoz o‘tadi. Videoni ko‘ring, tushunmagan joyingizni AI yordamchidan so‘rang.</p>
+  <div class="flex"><button class="btn" data-act="dirseen" ${seen?'disabled':''}>${seen?'✓ Ko‘rildi':'Videoni ko‘rib bo‘ldim'}</button></div></section>`}
+ let h=_learnD();
+ // dars videosi ham demo — ostida ogohlantirish
+ h=h.replace(/(<div class="player">[\s\S]*?<\/div>)/,'$1'+DEMO);
+ return dirBar(dir)+(dir?'':`<p class="dirhint">Yo‘nalishingizni tanlang — shu yo‘nalish bo‘yicha dars va video chiqadi. Hozircha namuna sifatida «${esc(L().title)}» darsi ko‘rsatilmoqda.</p>`)+h};
+document.addEventListener('change',e=>{if(!e.target.matches('[data-dir]'))return;S.dir=e.target.value;const l=dirLesson(S.dir);if(l)pickLesson(l.id);save();CLOUD.push();update();setTimeout(()=>$('#dsel')?.focus(),30)});
+// darsi yo‘q yo‘nalishda: tepadagi dars tugmalari va o‘ngdagi dars yordamchisi o‘rniga sodda yo‘l-yo‘riq
+const dirVid=()=>{const d=myDir();return !!d&&!dirLesson(d)};
+const _cbar=consoleBar;consoleBar=function(r){return r==='learn'&&dirVid()?'':_cbar(r)};
+const _tutorD=tutor;tutor=function(){if(!dirVid())return _tutorD();const d=esc(myDir());
+ return `<section class="card dircard"><h3>Savolingiz bormi?</h3><p class="small">${d} bo‘yicha tushunmagan joyingizni AI yordamchidan so‘rang.</p><div class="flex"><button class="btn sm" data-act="openhelp">${icon('spark')}AI yordamchini ochish</button></div></section>`};
+ACT.openhelp=()=>hOpen(true);
+ACT.dirseen=()=>{const d=myDir();(S.dirSeen||(S.dirSeen={}))[d]=1;window.CLOUD?.track('lesson');notify(`${d}: birinchi video dars ko‘rildi`);toast('Ajoyib! Keyingi darslar mentorlardan keladi')};
 ACT.simp=d=>run('simp',async()=>{const l=L(),p=l.s[+d.v];const r=await api('ai/simplify',{body:{text:p.t+'. '+p.x,mode:'easy',lang:lc()}});(S.simp||(S.simp={}))[S.cur+':'+d.v]=r;say(r.text)});
 ACT.speaktext=d=>{const x=(S.simp||{})[d.v]||S.a11y;if(x)speak(x.text)};
 
@@ -240,7 +267,7 @@ ACT.simport=d=>{const x=S.sims.find(s=>s.id===d.v);if(!x)return;S.projects.push(
 /* ---------- ishlar va AI moslash ---------- */
 const isReal=id=>REAL.some(j=>j.id===id);
 
-const allJobs=()=>REAL;
+const allJobs=()=>{const d=typeof myDir==='function'?myDir():'';return d&&!filter.all&&ROLE()==='learner'?REAL.filter(j=>j.skill===d):REAL};
 const appOf=j=>j.sample?S.apps.find(a=>a.job===j.id):APPS.mine.find(a=>a.job===j.id);
 window.jobList=function(){
  const m=S.match||{};
@@ -248,6 +275,7 @@ window.jobList=function(){
  all.sort((a,b)=>((m[b.id]?.score??-1)-(m[a.id]?.score??-1))||(S.interests.includes(b.skill)-S.interests.includes(a.skill))||(!!a.sample-!!b.sample));
  return all.length?all.map(j=>{const a=appOf(j),x=m[j.id];return `<article class="card"><div class="flex between"><span class="tag">${esc(j.type)}</span><b>${esc(j.pay)}</b></div>
  <h3 style="margin-top:12px">${esc(j.title)}</h3><p class="small muted">${esc(j.co)} · ${esc(j.fmt)} · ${esc(j.skill)}${j.sample?' · <i>namuna</i>':''}</p>
+ ${j.emp?.co?`<div class="jemp">${icon('work')}<div><b>${esc(j.emp.co)}</b>${j.emp.ok?' <span class="tag ok">Tasdiqlangan ish beruvchi</span>':''}${j.emp.about?`<p class="small muted">${esc(j.emp.about)}</p>`:''}</div></div>`:''}
  ${j.desc?`<p class="small">${esc(j.desc)}</p>`:''}<p class="small"><b>Qulayliklar:</b> ${esc(j.acc)}</p>${j.safe?`<p class="small" style="color:var(--green)">${icon('shield')} Xavfsiz to‘lov: pul oldindan band qilinadi</p>`:''}
  ${x?`<div class="match"><span class="tag ${x.score>=70?'ok':''}">AI moslik: ${+x.score}%</span><p class="small">${esc(x.why)}</p>${x.gap?`<p class="small muted">O‘rganish kerak: ${esc(x.gap)}</p>`:''}</div>`:S.interests.includes(j.skill)?`<p class="small" style="color:var(--green)">Sizga mos: “${esc(j.skill)}” qiziqishingizda bor.</p>`:''}
  <div style="margin-top:12px">${a?`<span class="tag ok">Ariza: ${esc(a.status)}</span>`:`<button class="btn sm" data-act="apply" data-v="${esc(j.id)}">${j.sample?'Ariza (namuna)':'Ariza yuborish'}</button>`}</div></article>`}).join(''):'<p class="empty">Hech narsa topilmadi.</p>'};
@@ -265,10 +293,13 @@ const dealBox=(a,side)=>{
  return `<div class="deal"><p class="small"><b>${icon('shield')} Xavfsiz bitim</b>${amt?' · '+esc(amt):''}</p>${a.deal?.amount?`<p class="small muted">INCLUSA xizmat haqi 10% — ${esc(money(a.deal.amount*.1))}, faqat bitim muvaffaqiyatli yakunlansa olinadi. Beta: to‘lov tizimi hali ulanmagan, pul o‘tkazilmaydi.</p>`:''}<ol class="dsteps">${steps.map((x,i)=>`<li class="${i<=k?'on':''}">${esc(x)}</li>`).join('')}</ol>${st==='Nizo ochildi'?'<p class="small" style="color:var(--warn)">Nizo ochildi: pul hech kimga o‘tkazilmaydi, INCLUSA moderatori ko‘rib chiqadi (namuna jarayon).</p>':''}<div class="flex">${btn}</div></div>`};
 PAGES.jobs=function(){
  const local=S.apps.map(a=>({...a,jobTitle:jobById(a.job)?.title||'',sample:true})),mine=[...APPS.mine,...local];
- return head(`Ish beruvchilarning e’lonlari: ${REAL.length}`,`<button class="btn sm" data-act="match" ${busy.match?'disabled':''}>${icon('spark')}${spin('match','AI bilan moslash','AI solishtirmoqda…')}</button>`)+`<div class="stack">
+ const dj=typeof myDir==='function'?myDir():'';
+ return head(`Ish beruvchilarning e’lonlari: ${allJobs().length}`,`<button class="btn sm" data-act="match" ${busy.match?'disabled':''}>${icon('spark')}${spin('match','AI bilan moslash','AI solishtirmoqda…')}</button>`)+`<div class="stack">
  ${mine.length?`<section class="card"><h2 style="margin-bottom:16px">Arizalarim</h2><ul class="list">${mine.map(a=>`<li><div class="flex between"><div><b>${esc(a.jobTitle)}</b><p class="small muted">${esc(a.date)}${a.projects?.length?' · biriktirildi: '+a.projects.map(p=>esc(p.title||p)).join(', '):''}${a.sample?' · namuna':''}</p></div><div class="flex"><span class="tag">${esc(a.status)}</span>${['Qaytarib olindi','Rad etildi','Qabul qilindi'].includes(a.status)?'':`<button class="btn text sm" data-act="withdraw" data-v="${esc(a.job)}">Qaytarib olish</button>`}</div></div>${a.sample?'':dealBox(a,'me')}</li>`).join('')}</ul></section>`:''}
  ${S.projects.length?`<fieldset><legend>Arizaga biriktiriladigan loyihalar</legend>${choices('attach',S.projects.map(p=>p.title),true)}</fieldset>`:''}
+ ${dj&&ROLE()==='learner'?`<label class="jdirt"><input type="checkbox" data-jdir ${filter.all?'':'checked'}><span>Faqat mening yo‘nalishim — <b>${esc(dj)}</b> (${REAL.filter(j=>j.skill===dj).length} ta e’lon, jami ${REAL.length} ta)</span></label>${!filter.all&&REAL.length&&!REAL.some(j=>j.skill===dj)?`<p class="hintbox">«${esc(dj)}» bo‘yicha hozircha e’lon yo‘q. Belgini olib tashlasangiz, boshqa yo‘nalishlardagi ${REAL.length} ta e’lon ko‘rinadi.</p>`:''}`:''}
  <div class="grid" id="jobs" aria-live="polite">${jobList()}</div></div>`};
+document.addEventListener('change',e=>{if(e.target.matches('[data-jdir]')){filter.all=!e.target.checked;update()}});
 ACT.match=()=>{if(!AI)return toast('AI ulanmagan',1);run('match',async()=>{
  const jobs=allJobs().map(j=>({id:j.id,title:j.title,skill:j.skill,type:j.type,fmt:j.fmt,acc:j.acc}));
  const r=await api('ai/match',{body:{jobs,interests:S.interests,level:S.level,goal:S.goal,needs:S.needs,lessons:S.history.map(h=>LESSONS.find(l=>l.id===h.id)?.title),projects:S.projects.map(p=>({title:p.title,desc:p.desc,ai:p.ai?.score})),lang:lc()}});
@@ -278,7 +309,8 @@ ACT.apply=d=>{
  if(!isReal(d.v))return _apply(d);
  if(!ME){toast('Ariza yuborish uchun hisobingizga kiring',1);location.hash='#/login';return}
  const t=[...document.querySelectorAll('[name=attach]:checked')].map(x=>x.value),projects=S.projects.filter(p=>t.includes(p.title)).map(p=>({title:p.title,url:safeUrl(p.url),desc:p.desc+(p.ai?` · AI bahosi ${p.ai.score}/100`:'')}));
- run('apply',async()=>{const r=await api('apply',{body:{job:d.v,projects}});APPS.mine.unshift(r.app);notify('Ariza yuborildi: '+r.app.jobTitle);toast('Ariza yuborildi')})};
+ const j=REAL.find(x=>x.id===d.v),cv=cvData();
+ consentAsk(j,cv,()=>run('apply',async()=>{const r=await api('apply',{body:{job:d.v,projects,consent:true,cv}});APPS.mine.unshift(r.app);notify('Ariza yuborildi: '+r.app.jobTitle);toast('Ariza va CV yuborildi')}))};
 ACT.withdraw=d=>{
  const a=APPS.mine.find(x=>x.job===d.v);if(!a)return _withdraw(d);
  if(!confirm('Ariza qaytarib olinsinmi?'))return;
@@ -299,19 +331,23 @@ window.employer=function(){
  <label class="choice"><input type="checkbox" name="safe" value="1" checked><span>${icon('shield')} Xavfsiz to‘lov: pulni oldindan band qilaman, ish qabul qilingach o‘tkaziladi</span></label>
  <div><button class="btn">${spin('job','E’lon joylash','Joylanmoqda…')}</button></div></form></section>
  <section class="card"><h2 style="margin-bottom:16px">Mening e’lonlarim</h2>${APPS.jobs.length?`<ul class="list">${APPS.jobs.map(j=>`<li class="flex between"><span>${esc(j.title)} · <span class="muted">${esc(j.co)}</span></span><button class="btn text sm" data-act="deljob" data-v="${esc(j.id)}">O‘chirish</button></li>`).join('')}</ul>`:'<p class="empty">Hali e’lon yo‘q.</p>'}</section>
- <section class="card"><h2 style="margin-bottom:16px">Kelgan arizalar</h2>${APPS.incoming.length?`<ul class="list">${APPS.incoming.map(a=>`<li><div class="flex between"><div><b>${esc(a.user)}</b><p class="small muted">${esc(a.jobTitle)} · ${esc(a.date)}</p>${a.projects.length?`<ul class="points">${a.projects.map(p=>`<li>${safeUrl(p.url)?`<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(p.title)}</a>`:esc(p.title)}${p.desc?` — <span class="muted">${esc(p.desc)}</span>`:''}</li>`).join('')}</ul>`:''}</div>
+ <section class="card"><h2 style="margin-bottom:16px">Kelgan arizalar</h2>${APPS.incoming.length?`<ul class="list">${APPS.incoming.map(a=>`<li><div class="flex between"><div><b>${esc(a.user)}</b><p class="small muted">${esc(a.jobTitle)} · ${esc(a.date)}</p>${candBox(a)}${a.projects.length?`<ul class="points">${a.projects.map(p=>`<li>${safeUrl(p.url)?`<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(p.title)}</a>`:esc(p.title)}${p.desc?` — <span class="muted">${esc(p.desc)}</span>`:''}</li>`).join('')}</ul>`:''}</div>
  ${a.status==='Qaytarib olindi'?'<span class="tag">Qaytarib olindi</span>':`<select aria-label="${esc(a.user)} arizasi holati" data-st="${a.id}" style="width:auto">${STATUSES.slice(0,-1).map(s=>`<option ${a.status===s?'selected':''}>${s}</option>`).join('')}</select>`}</div>${a.status==='Qaytarib olindi'?'':dealBox(a,'emp')}</li>`).join('')}</ul>`:'<p class="empty">E’loningizga ariza kelsa, shu yerda ko‘rinadi.</p>'}</section></div>`};
 // Ish beruvchi: ariza → admin tasdiqlaydi → keyin e’lon joylaydi
 let ADM=null;
-const loadAdm=()=>api('admin/employers').then(r=>{ADM=r.items;if(['employer','admin'].includes(route()))update()}).catch(()=>{ADM=[]});
+const loadAdm=()=>api('admin/employers').then(r=>{ADM=r.items;if(['employer','admin','adminroles'].includes(route()))update()}).catch(()=>{ADM=[]});
+const admCt=x=>{const t=x.contact||[x.phone&&'+'+x.phone,x.tg&&'@'+x.tg].filter(Boolean).join(', ');
+ return `<p class="adm-ct small">${icon('phone')}<span>${t?linkCt(t):'Aloqa yozilmagan'} · hisob: <a href="mailto:${esc(x.email)}">${esc(x.email)}</a></span></p>${x.status==='pending'?'<p class="small muted">Bog‘lanib, hujjatlarni oling — keyin tasdiqlang.</p>':''}`};
 const admCard=()=>{if(!ME?.admin)return '';if(!ADM){loadAdm();return ''}
  const ST={pending:'Kutilmoqda',ok:'Tasdiqlangan',no:'Rad etilgan'};
  return `<section class="card" style="border-color:var(--warn)"><div class="flex between"><h2>Ish beruvchi va mentor arizalari</h2><span class="tag">${ADM.filter(x=>x.status==='pending').length} ta yangi</span></div>
- ${ADM.length?`<ul class="list" style="margin-top:12px">${ADM.map(x=>`<li><div class="flex between"><div><span class="tag acc">${x.kind==='mentor'?'Mentor':'Ish beruvchi'}</span> <b>${esc(x.co)}</b> <span class="muted small">· ${esc(x.name)}</span><p class="small">${esc(x.about)}</p>${x.contact?`<p class="small muted">Aloqa: ${esc(x.contact)}</p>`:''}</div>
+ ${ADM.length?`<ul class="list" style="margin-top:12px">${ADM.map(x=>`<li><div class="flex between"><div><span class="tag acc">${x.kind==='mentor'?'Mentor':'Ish beruvchi'}</span> <b>${esc(x.co)}</b> <span class="muted small">· ${esc(x.name)}</span><p class="small">${esc(x.about)}</p>${admCt(x)}</div>
  <div class="flex"><span class="tag${x.status==='ok'?' ok':''}">${ST[x.status]||x.status}</span>${x.status!=='ok'?`<button class="btn sm" data-act="admok" data-v="${x.id}">Tasdiqlash</button>`:''}${x.status!=='no'?`<button class="btn text sm" data-act="admno" data-v="${x.id}">Rad etish</button>`:''}</div></div></li>`).join('')}</ul>`:'<p class="empty">Hali ariza yo‘q.</p>'}</section>`};
 ACT.admok=d=>run('adm',async()=>{ADM=(await api('admin/employers',{body:{id:+d.v,ok:true}})).items;AUS=null;toast('Tasdiqlandi')});
 ACT.admno=d=>run('adm',async()=>{ADM=(await api('admin/employers',{body:{id:+d.v,ok:false}})).items;AUS=null;toast('Rad etildi')});
 // Admin panel: alohida sahifa, menyuda faqat adminga ko‘rinadi
+ICON.clock='M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0';
+ICON.phone='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z';
 ICON.admin='M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4';
 TITLES.admin='Admin panel';
 let AUS=null;
@@ -373,12 +409,10 @@ const loadImpact=()=>api('impact').then(r=>{IMPACT=r;if(route()==='impact')updat
 
 /* ---------- profil: hisob va qulaylik yordamchisi ---------- */
 const _profile=profile;
+const _profCV=()=>ROLE()==='learner'&&S.user?`<section class="card cvcard" style="margin-bottom:16px"><div><h2>Onlayn CV</h2><p class="small muted">INCLUSA’da o‘rgangan darslaringiz, test natijalari, portfolio va profilingizdan avtomatik tuziladi. Ariza berganingizda (ruxsatingiz bilan) ish beruvchiga yuboriladi.</p></div><button class="btn" data-act="mycv">CV ni ko‘rish va yuklab olish</button></section>`:'';
 PAGES.profile=function(){
- const a=S.a11y;
- return `<section class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Hisob</h2>${ME?`<p class="small">${esc(ME.name)} · telefon ***${esc(ME.phone)} · jarayon serverda saqlanmoqda</p><button class="btn sec sm" data-act="logout" style="margin-top:12px">Chiqish</button>`:`<p class="small muted">Hozir mehmon rejimidasiz: ma’lumot faqat shu brauzerda. Hisob ochsangiz, ish beruvchilarga ariza yubora olasiz.</p><div class="flex" style="margin-top:12px"><a class="btn sm" href="#/login">Kirish</a><button class="btn sec sm" data-act="signup">Hisob ochish</button></div>`}</section>`
- +_profile().replace('<a class="btn sec" href="#/mentors">Mentorlar</a><a class="btn sec" href="#/employer">Ish beruvchi rejimi</a>','').replace('<section class="card"><h2>Maxfiylik</h2>',`<section class="card ai-card"><div class="flex between"><h2>${icon('spark')} Qulaylik yordamchisi</h2><span class="tag acc">AI</span></div><p class="muted small" style="margin:6px 0 12px">Har qanday murakkab matnni (shartnoma, e’lon, xat) joylang: AI uni sodda tilga, qadamlarga yoki imo-ishora tarjimoniga qulay ko‘rinishga keltiradi.</p>${needAI()}
- <form data-form="a11y" class="form"><div><label for="atx">Matn</label><textarea id="atx" name="text" rows="4" maxlength="5000" required>${esc(a?.src)}</textarea></div><div class="flex" style="flex-wrap:wrap"><label class="sr" for="amd">Ko‘rinish</label><select id="amd" name="mode" style="width:auto"><option value="easy">Sodda tilda</option><option value="steps">Qadamlarga ajratib</option><option value="sign">Imo-ishora tarjimoniga</option></select><button class="btn" ${busy.a11y?'disabled':''}>${spin('a11y','Soddalashtirish','AI ishlamoqda…')}</button></div></form>
- ${a?.text?`<div class="simp" role="region" aria-label="Natija"><p>${esc(a.text).replace(/\n/g,'<br>')}</p>${a.words?.length?`<dl>${a.words.map(w=>`<dt>${esc(w.w)}</dt><dd>${esc(w.m)}</dd>`).join('')}</dl>`:''}<button class="btn sec sm" data-act="speaktext" data-v="a11y">${icon('volume')}Tinglash</button></div>`:''}</section><section class="card"><h2>Maxfiylik</h2>`)};
+ return _profCV()+`<section class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Hisob</h2>${ME?`<p class="small">${esc(ME.name)} · telefon ***${esc(ME.phone)} · jarayon serverda saqlanmoqda</p><button class="btn sec sm" data-act="logout" style="margin-top:12px">Chiqish</button>`:`<p class="small muted">Hozir mehmon rejimidasiz: ma’lumot faqat shu brauzerda. Hisob ochsangiz, ish beruvchilarga ariza yubora olasiz.</p><div class="flex" style="margin-top:12px"><a class="btn sm" href="#/login">Kirish</a><button class="btn sec sm" data-act="signup">Hisob ochish</button></div>`}</section>`
+ +_profile().replace('<a class="btn sec" href="#/mentors">Mentorlar</a><a class="btn sec" href="#/employer">Ish beruvchi rejimi</a>','')};
 ACT.logout=()=>{if(!confirm('Hisobdan chiqmoqchimisiz?'))return;doLogout()};
 const doLogout=()=>run('logout',async()=>{clearTimeout(pushT);try{await api('state',{method:'PUT',body:S})}catch(e){}await api('logout',{body:{}});clearTimeout(pushT);ME=null;APPS={mine:[],incoming:[],jobs:[]};S=fresh();save();location.hash='#/'});
 ACT.signup=()=>{draft={name:S.user,goal:S.goal,interests:S.interests};S.user=null;step=0;location.hash='#/start'};
@@ -430,13 +464,37 @@ const CATALOG=[
 // hh.uz 2025 masofaviy vakansiyalar o‘sishi (jamoa hujjatidagi dastlabki tahlil; 2024 = 100)
 const DEMAND=[['Dasturchilar',100.9],['Dizaynerlar',78],['Texnik yordam',46.7],['Tarjimonlar',23.3],['Digital marketing',20.5],['SMM / kontent',8.2]];
 const demandBars=()=>`<ul class="dbars">${DEMAND.map(([k,v])=>`<li><span>${esc(k)}</span><i style="--w:${Math.round(v)}%" aria-hidden="true"></i><b>+${String(v).replace('.',',')}%</b></li>`).join('')}</ul><p class="small muted">2025-yilda masofaviy vakansiyalar o‘sishi, hh.uz ma’lumoti asosida jamoaning dastlabki tahlili. Vakansiyalar soni emas, o‘sish sur’ati.</p>`;
-const catalog=()=>`<div class="grid cat">${CATALOG.map(([g,ic,list])=>`<section class="card"><h3>${icon(ic)} ${esc(g)}</h3><ul class="pchips">${list.map(x=>`<li><button class="pchip" data-act="goalp" data-v="${esc(x)}" aria-label="${esc(x)} — maqsad qilish">${esc(x)}</button></li>`).join('')}</ul></section>`).join('')}</div>`;
-ACT.goalp=d=>{S.goal=d.v+' bo‘lish';toast('Maqsad: '+d.v);notify('Maqsad yangilandi: '+d.v)};
+const catalog=()=>{if(!REAL.length&&!catalog.l){catalog.l=1;loadJobs()}return `<div class="grid cat">${CATALOG.map(([g,ic,list])=>`<section class="card"><h3>${icon(ic)} ${esc(g)}</h3><ul class="pchips">${list.map(x=>{const n=pickJobs(x).length;return `<li><button class="pchip" data-act="goalp" data-v="${esc(x)}" aria-pressed="${S.cpick===x}" aria-label="${esc(x)} — ${n?n+' ta e’lon':'e’lon yo‘q'}">${esc(x)}${n?` <span class="pcount">${n}</span>`:''}</button></li>`}).join('')}</ul></section>`).join('')}</div>`};
+ACT.goalp=d=>{S.goal=d.v+' bo‘lish';S.cpick=d.v;save();toast('Maqsad: '+d.v);notify('Maqsad yangilandi: '+d.v);cJump()};
+// kasb → e’lonlardagi ko‘nikma (yo‘nalish) bog‘lanishi
+const PROF_AREA=[[/grafik|illustrator|prezentatsiya/i,'Grafik dizayn'],[/ui\/ux|web dizayn/i,'UI/UX dizayn'],[/motion|video/i,'Video montaj'],[/3d/i,'3D dizayn'],
+ [/frontend|wordpress|web|full-stack/i,'Veb-ishlab chiqish'],[/backend|python|mobil|dasturchi/i,'Dasturlash'],[/qa/i,'QA testlash'],[/texnik yordam|support|operator|call-center/i,'Texnik yordam'],
+ [/smm|kontent|targetolog/i,'SMM'],[/seo|digital|email marketing/i,'Raqamli marketing'],[/copywriter|blog|maqola|muharrir/i,'Kopiraytlik'],
+ [/data|bi analyst|business analyst|research/i,'Ma’lumotlar tahlili'],[/ai /i,'AI vositalari'],[/virtual|konsultant|recruiter|koordinator|moderator/i,'Virtual assistent'],
+ [/tarjimon|transkriptor/i,'Tarjimonlik'],[/o‘qituvchi|repetitor|mentor|til o‘rgatish/i,'Online o‘qitish']];
+const pickAreas=p=>{const a=new Set();if(AREAS.includes(p))a.add(p);for(const [re,ar] of PROF_AREA)if(re.test(p+' '))a.add(ar);return [...a]};
+// mos e’lon: kasbning yo‘nalishi (ko‘nikma) bir xil yoki kasb nomi e’lon sarlavhasida aynan bor («bo‘yicha» kabi umumiy so‘zlar hisobga olinmaydi)
+const pickJobs=p=>{const ar=pickAreas(p),pl=p.toLowerCase();return REAL.filter(j=>ar.includes(j.skill)||(j.title||'').toLowerCase().includes(pl))};
+const GROUP_AREAS={'Dizayn va kreativ':['Grafik dizayn','UI/UX dizayn','Video montaj','3D dizayn'],'IT va dasturlash':['Dasturlash','Veb-ishlab chiqish','QA testlash','Texnik yordam'],
+ 'Marketing va media':['SMM','Raqamli marketing','Kopiraytlik'],'Ma’lumotlar va sun’iy intellekt':['Ma’lumotlar tahlili','AI vositalari'],'Masofaviy biznes xizmatlari':['Virtual assistent','Texnik yordam'],'Ta’lim va tillar':['Online o‘qitish','Tarjimonlik','Kopiraytlik']};
+const groupOf=p=>(CATALOG.find(g=>g[2].includes(p))||[])[0];
+const relJobs=p=>{const g=GROUP_AREAS[groupOf(p)]||[],ex=new Set(pickJobs(p).map(j=>j.id));return REAL.filter(j=>g.includes(j.skill)&&!ex.has(j.id))};
+const jTitle=j=>(j.title||'').replace(/[^\p{L}\p{N}]/gu,'').length>=3?j.title:`${j.skill} bo‘yicha ish`;
+const cJump=()=>setTimeout(()=>{const e=$('#cjobs');if(e){e.scrollIntoView({block:'start',behavior:'smooth'});e.querySelector('h2')?.focus()}},80);
+const pickBox=()=>{const p=S.cpick;if(!p)return '';if(!REAL.length&&!pickBox.l){pickBox.l=1;loadJobs()}const ex=pickJobs(p),rel=ex.length?[]:relJobs(p),js=ex.length?ex:rel,ar=pickAreas(p);
+ return `<section class="card" id="cjobs" aria-live="polite"><div class="flex between"><h2 tabindex="-1">«${esc(p)}» bo‘yicha ish e’lonlari</h2><span class="tag">${ex.length} ta</span></div>${!ex.length&&rel.length?`<p class="small muted" style="margin-top:6px">Aynan bu kasb bo‘yicha e’lon hozircha yo‘q. «${esc(groupOf(p))}» guruhidagi o‘xshash e’lonlar:</p>`:''}
+ ${js.length?`<div class="grid" style="margin-top:12px">${js.map(j=>{const a=appOf(j);return `<article class="card"><div class="flex between"><span class="tag">${esc(j.type)}</span><b>${esc(j.pay)}</b></div><h3 style="margin-top:10px">${esc(jTitle(j))}</h3><p class="small muted">${esc(j.co)} · ${esc(j.fmt||'')} · ${esc(j.skill)}</p>
+  ${j.emp?.co?`<div class="jemp">${icon('work')}<div><b>${esc(j.emp.co)}</b>${j.emp.ok?' <span class="tag ok">Tasdiqlangan ish beruvchi</span>':''}${j.emp.about?`<p class="small muted">${esc(j.emp.about)}</p>`:''}</div></div>`:''}${j.desc?`<p class="small">${esc(j.desc)}</p>`:''}${j.acc?`<p class="small"><b>Qulayliklar:</b> ${esc(j.acc)}</p>`:''}
+  <div style="margin-top:10px">${a?`<span class="tag ok">Ariza: ${esc(a.status)}</span>`:ME?`<button class="btn sm" data-act="apply" data-v="${esc(j.id)}">Ariza yuborish</button>`:`<a class="btn sm" href="#/login">Ariza uchun kiring</a>`}</div></article>`}).join('')}</div>`
+ :`<p class="muted" style="margin-top:8px">Hozircha bu kasb bo‘yicha e’lon yo‘q. Ish beruvchi e’lon joylasa, shu yerda va «Buyurtmalar» bo‘limida chiqadi.</p>`}
+ <div class="flex" style="margin-top:12px">${ar[0]&&ROLE()==='learner'?`<button class="btn sec sm" data-act="cstudy" data-v="${esc(ar[0])}">${icon('book')} AI ustoz bilan o‘rganish: ${esc(ar[0])}</button>`:''}<a class="btn text sm" href="#/jobs">Barcha e’lonlar</a></div></section>`};
+ACT.cstudy=d=>{S.dir=d.v;save();CLOUD.push();location.hash='#/learn'};
+const _goalAI=ACT.goal;ACT.goal=d=>{_goalAI(d);S.cpick=d.v;save();cJump()};
 Object.assign(ICON,{code:'M8 7l-5 5 5 5M16 7l5 5-5 5'});
 const _careersAI=PAGES.careers;
 PAGES.careers=function(){
  const ai=_careersAI().split('</section>')[0]+'</section>';
- return head('Masofadan, kompyuter yoki telefon orqali bajariladigan kasblar. Kasbni bosing — u maqsadingiz bo‘ladi.')+`<div class="stack">${ai}
+ return head('Masofadan, kompyuter yoki telefon orqali bajariladigan kasblar. Kasbni bosing — u maqsadingiz bo‘ladi va shu kasb bo‘yicha ish e’lonlari chiqadi.')+`<div class="stack">${ai}${pickBox()}
  <section class="card"><h2>Talab eng tez o‘sayotgan yo‘nalishlar</h2>${demandBars()}</section>${catalog()}</div>`};
 
 const PRICING=`<section class="card price"><h2>Narxlar</h2><div class="grid">
@@ -502,12 +560,27 @@ const hfab=document.createElement('button');hfab.type='button';hfab.className='h
 hfab.setAttribute('aria-controls','helppanel');hfab.setAttribute('aria-expanded','false');hfab.setAttribute('aria-label','AI yordamchi');hfab.title='AI yordamchi (surib joyini o‘zgartirish mumkin)';hfab.innerHTML=icon('spark');
 const hpanel=document.createElement('section');hpanel.id='helppanel';hpanel.className='helppanel';hpanel.setAttribute('role','dialog');hpanel.setAttribute('aria-labelledby','helph');hpanel.hidden=true;
 document.body.append(hfab,hpanel);
-let hBusy=false;
+let hBusy=false,hMode='chat',sBusy=false,sDraft=null;
 const hLog=()=>{if(!Array.isArray(S.helper)||(S.helper.length&&!S.helperUz)){S.helper=[];S.helperUz=1}return S.helper};
+const hTabs=()=>`<div class="tabs2 htabs" role="tablist" aria-label="Yordamchi rejimi"><button type="button" role="tab" aria-selected="${hMode==='chat'}" data-h="mode" data-v="chat">Suhbat</button><button type="button" role="tab" aria-selected="${hMode==='simp'}" data-h="mode" data-v="simp">Matnni soddalashtirish</button></div>`;
+function hSimpView(){const a=S.a11y,src=sDraft??a?.src??'';
+ hpanel.innerHTML=`<header class="flex between"><h2 id="helph">${icon('spark')} AI yordamchi</h2><button type="button" class="ib bx" data-h="close" aria-label="Yordamchini yopish" title="Yopish">✕</button></header>${hTabs()}
+ <div class="hlog"><p class="muted small">Murakkab matnni (shartnoma, e’lon, xat) joylang — AI uni sodda tilga, qadamlarga yoki imo-ishora tarjimoniga qulay ko‘rinishga keltiradi.</p>
+ ${AI?'':'<p class="small" style="color:var(--warn)">AI hozir ulanmagan. Keyinroq urinib ko‘ring.</p>'}
+ <form data-form="hsimp" class="form"><div><label for="htx">Matn</label><textarea id="htx" name="text" rows="5" maxlength="5000" required>${esc(src)}</textarea></div>
+ <div class="flex" style="flex-wrap:wrap;gap:8px"><label class="sr" for="hmd">Ko‘rinish</label><select id="hmd" name="mode" style="width:auto"><option value="easy">Sodda tilda</option><option value="steps">Qadamlarga ajratib</option><option value="sign">Imo-ishora tarjimoniga</option></select>
+ <button class="btn" ${sBusy?'disabled':''}>${sBusy?'<span class="spin" aria-hidden="true"></span> AI ishlamoqda…':'Soddalashtirish'}</button></div></form>
+ <div aria-live="polite">${a?.text&&!sBusy?`<div class="simp" role="region" aria-label="Natija"><p>${esc(a.text).replace(/\n/g,'<br>')}</p>${a.words?.length?`<dl>${a.words.map(w=>`<dt>${esc(w.w)}</dt><dd>${esc(w.m)}</dd>`).join('')}</dl>`:''}<button type="button" class="btn sec sm" data-act="speaktext" data-v="a11y">${icon('volume')}Tinglash</button></div>`:''}</div></div>`;
+ if(a?.mode)hpanel.querySelector('#hmd').value=a.mode}
+async function hSimp(d){if(sBusy||!String(d.text||'').trim())return;sBusy=true;sDraft=d.text;hSimpView();
+ try{if(!AI)throw new Error('AI ulanmagan');S.a11y={src:d.text,mode:d.mode,...await api('ai/simplify',{body:{text:d.text,mode:d.mode,lang:lc()}})};sDraft=null;save();say(S.a11y.text)}
+ catch(e){toast('Soddalashtirib bo‘lmadi: '+(e.message||'xato'),1)}
+ sBusy=false;if(hMode==='simp')hSimpView()}
 function hRender(){
+ if(hMode==='simp')return hSimpView();
  const log=hLog(),last=log[log.length-1],chips=hBusy?[]:last&&!last.me?(last.fu||[]):log.length?[]:HSTART;
- hpanel.innerHTML=`<header class="flex between"><h2 id="helph">${icon('spark')} AI yordamchi</h2><div class="flex" style="gap:4px">${log.length?'<button type="button" class="ib bx" data-h="clear" aria-label="Suhbatni tozalash" title="Tozalash">↺</button>':''}<button type="button" class="ib bx" data-h="close" aria-label="Yordamchini yopish" title="Yopish">✕</button></div></header>
- <div class="hlog" aria-live="polite">${log.length?'':`<div class="msg"><p>Salom${S.user?', '+esc(S.user):''}! Men INCLUSA yordamchisiman. Sayt, buyurtmalar, portfolio yoki qulaylik sozlamalari haqida so‘rang — yo‘l ko‘rsataman.</p></div>`}
+ hpanel.innerHTML=`<header class="flex between"><h2 id="helph">${icon('spark')} AI yordamchi</h2><div class="flex" style="gap:4px">${log.length?'<button type="button" class="ib bx" data-h="clear" aria-label="Suhbatni tozalash" title="Tozalash">↺</button>':''}<button type="button" class="ib bx" data-h="close" aria-label="Yordamchini yopish" title="Yopish">✕</button></div></header>${hTabs()}
+ <div class="hlog" aria-live="polite">${log.length?'':`<div class="msg"><p>Salom${S.user?', '+esc(S.user):''}! Men INCLUSA yordamchisiman. Sayt, buyurtmalar, portfolio yoki qulaylik sozlamalari haqida so‘rang — yo‘l ko‘rsataman. Murakkab matnni tushunish qiyin bo‘lsa, yuqoridagi «Matnni soddalashtirish» bo‘limini oching.</p></div>`}
  ${log.map(m=>`<div class="msg${m.me?' me':''}"><p>${esc(m.t).replace(/\n/g,'<br>')}</p>${m.acts?.length?`<div class="hacts">${m.acts.map(a=>`<a class="btn sm" href="#/${esc(a.route)}" data-h="go">${esc(a.label)} →</a>`).join('')}</div>`:''}</div>`).join('')}
  ${hBusy?'<div class="msg"><p><span class="spin" aria-hidden="true"></span> O‘ylayapman…</p></div>':''}</div>
  ${AI?'':'<p class="small" style="color:var(--warn)">AI hozir ulanmagan. Keyinroq urinib ko‘ring.</p>'}
@@ -556,19 +629,22 @@ addEventListener('resize',fRestore);fRestore();
 hpanel.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;const k=b.dataset.h;
  if(k==='close')hOpen(false);
  if(k==='clear'){S.helper=[];save();hRender()}
+ if(k==='mode'){hMode=b.dataset.v;hRender();setTimeout(()=>$(hMode==='simp'?'#htx':'#hq')?.focus(),30)}
  if(k==='ask')hAsk(b.dataset.v);
  if(k==='mic')voice(x=>hAsk(x));
  if(k==='go'&&matchMedia('(max-width:640px)').matches)setTimeout(()=>hOpen(false),50)});
-hpanel.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();hAsk(e.target.elements.q.value)},true);
+hpanel.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();if(e.target.dataset.form==='hsimp')hSimp(Object.fromEntries(new FormData(e.target)));else hAsk(e.target.elements.q.value)},true);
+hpanel.addEventListener('input',e=>{if(e.target.id==='htx')sDraft=e.target.value});
 hpanel.addEventListener('keydown',e=>{if(e.key==='Escape')hOpen(false)});
 // ovoz yozish holati o‘zgarganda faqat mikrofon tugmasi yangilanadi (yozilgan matn o‘chmasin)
 const _upd=window.update;
 window.update=function(){_upd();const m=hpanel.querySelector('[data-h=mic]');if(m){m.classList.toggle('rec',recOn);m.setAttribute('aria-pressed',String(recOn));m.setAttribute('aria-label',recOn?'Yozishni to‘xtatish':'Ovoz bilan so‘rash')}};
 
 /* ---------- yuklash ---------- */
-const loadJobs=()=>api('jobs').then(r=>{REAL=r.jobs;if(['jobs','employer'].includes(route()))update()}).catch(()=>{});
+const loadJobs=()=>api('jobs').then(r=>{REAL=r.jobs;if(['jobs','employer','careers'].includes(route()))update()}).catch(()=>{});
 const loadApps=()=>ME?api('apps').then(r=>{APPS=r;if(['jobs','employer'].includes(route()))update()}).catch(()=>{}):Promise.resolve();
-api('me').then(r=>{AI=!!r.ai;GCID=r.google||'';if(r.user){ME=r.user;if(r.state)S=mergeState(r.state);else{ready=true;CLOUD.push()}}ready=true;render();loadApps()}).catch(()=>{ready=true;render()});
+const unboot=()=>document.getElementById('app')?.classList.remove('boot');
+api('me').then(r=>{AI=!!r.ai;GCID=r.google||'';if(r.user){ME=r.user;if(r.state)S=mergeState(r.state);else{ready=true;CLOUD.push()}}ready=true;render();unboot();loadApps()}).catch(()=>{ready=true;render();unboot()});
 api('videos').then(v=>{window.LVIDEOS=v;if(route()==='learn')update()}).catch(()=>{});
 loadJobs();
 addEventListener('hashchange',()=>{if(route()==='impact'){IMPACT=null}});
@@ -683,8 +759,28 @@ addEventListener('hashchange',guard);
 const _home=PAGES.home;
 PAGES.home=function(){const r=ROLE();if(HOME[r]){setTimeout(guard);return '<p class="muted">Yuklanmoqda…</p>'}return _home()};
 // «Birinchi darsni boshlang» katta yozuvi olib tashlandi
-const _home2=PAGES.home;PAGES.home=function(){return _home2().replace(/<h2 class="big-h">[\s\S]*?<\/h2>/,'')};
+// Bosh sahifa (kirgan mutaxassis): salom → bitta aniq keyingi qadam → tez havolalar → yutuqlar. Bezaksiz, o‘qish oson.
+const _home2=PAGES.home;
+PAGES.home=function(){const out=_home2();if(!S.user||!out.includes('class="hc"'))return out.replace(/<h2 class="big-h">[\s\S]*?<\/h2>/,'');
+ const dir=myDir(),les=dirLesson(dir);if(les&&S.cur!==les.id&&!doneOf(L()))S.cur=les.id;
+ const cs=dir?cst(dir):null,cp=cs?.plan,cn=cs?cDone(cs):0;
+ const f=!dir?['Birinchi qadam','Yo‘nalishingizni tanlang','O‘zingizga qiziq sohani tanlang — AI ustoz shu bo‘yicha to‘liq kurs o‘tadi','learn','Yo‘nalish tanlash']:cs.cert?['Siz tayyorsiz',`${esc(dir)} bo‘yicha sertifikat olindi`,'Endi mos ish e’lonlariga ariza bering — CV’ingiz tayyor','jobs','Ishlarni ko‘rish']:cp&&cn>=cp.lessons.length?['Oxirgi qadam','Yakuniy imtihon','Imtihondan o‘tsangiz, sertifikat CV’ingizga qo‘shiladi','learn','Imtihonga o‘tish']:[cn?'Davom eting':'Birinchi qadam',cp?`${cn+1}-dars: ${esc(cp.lessons[cn]||'')}`:`${esc(dir)}: AI ustoz kursi`,`AI ustoz bilan ${cn}/${cp?.lessons.length||6} dars tugatildi`,'learn',cn?'Darsni davom ettirish':'Darsni boshlash'],done=S.notif.slice(0,3),first=esc(String(S.user).split(' ')[0]);
+ const tile=(r,ic,t,d)=>`<a class="hm-tile" href="#/${r}">${icon(ic)}<span><b>${t}</b><small>${d}</small></span></a>`;
+ return `<div class="hm">
+ <div class="hm-hi"><h2>Salom, ${first}!</h2><p>${S.goal?`Maqsadingiz: <b>${esc(S.goal)}</b>`:'Bu yerda keyingi qadamingiz va asosiy bo‘limlar turadi.'}</p></div>
+ <section class="hm-next" aria-labelledby="hmn"><span class="tag acc">${f[0]}</span><h3 id="hmn">${f[1]}</h3><p>${f[2]}</p><a class="btn lg" href="#/${f[3]}">${f[4]}</a></section>
+ ${S.goal?'':`<section class="hm-goal"><p><b>Maqsadingiz hali belgilanmagan.</b> AI bilan 2 daqiqalik suhbatda sizga mos kasb va darslarni tanlaymiz.</p><button type="button" class="btn sec" data-act="goalset">Maqsadni belgilash</button></section>`}
+ <h3 class="hm-h">Bo‘limlar</h3>
+ <div class="hm-grid">${tile('learn','book','O‘rganish','Qisqa darslar va testlar')}${tile('jobs','work','Buyurtmalar','Ish va buyurtmalar ro‘yxati')}${tile('portfolio','folder','Portfolio','Bajargan ishlaringiz')}${tile('careers','compass','Kasblar','Sizga mos kasblar')}</div>
+ <section class="hm-done"><h3>${icon('bookmark')} So‘nggi yutuqlar</h3>${done.length?`<ul>${done.map(n=>`<li>${esc(n.t)}</li>`).join('')}</ul>`:'<p class="muted">Hali yo‘q. Birinchi darsni tugatsangiz, shu yerda ko‘rinadi.</p>'}</section>
+ <p class="small muted">Savol bo‘lsa, pastdagi ${icon('spark')} tugma — AI yordamchi.</p></div>`};
+// «Maqsadni belgilash»: AI tanishuvni qayta ochadi (ism saqlanadi)
+ACT.goalset=()=>{draft={name:S.user,goal:'',interests:S.interests||[],acc:S.acc||[]};step=1;S.user=null;location.hash='#/start'};
 
+// ish beruvchi / mentor: admin bog‘lanishi uchun aloqa — har biri alohida maydonda
+const ctFields=(v={})=>`<div><label for="cct">Siz bilan qanday bog‘lanamiz? <span aria-hidden="true">*</span></label><textarea id="cct" name="contact" rows="2" required maxlength="300" placeholder="Masalan: +998 90 123 45 67, Telegram @ism, ism@gmail.com">${esc(v.contact||(v.phone?'+'+v.phone:''))}</textarea><p class="small muted" style="margin-top:4px">Telefon, Telegram yoki email — qaysi biri qulay bo‘lsa, shu yerga yozing. Admin hujjatlarni so‘rash uchun shu orqali bog‘lanadi.</p></div>`;
+// aloqa matnidagi telefon, @username va emailni bosiladigan havolaga aylantirish
+const linkCt=t=>esc(t).replace(/[\w.+-]+@[\w-]+\.[\w.]+|(?<![\w@])@[A-Za-z0-9_]{4,32}|\+?\d[\d\s()-]{7,}\d/g,m=>m.includes('@')&&!m.startsWith('@')?`<a href="mailto:${m}">${m}</a>`:m.startsWith('@')?`<a href="https://t.me/${m.slice(1)}" target="_blank" rel="noopener">${m}</a>`:`<a href="tel:+${m.replace(/\D/g,'').replace(/^(?=\d{9}$)/,'998')}">${m}</a>`);
 /* ---------- yagona kirish / ro‘yxatdan o‘tish ---------- */
 let authTab='in',regKind='learner';
 const KINDS=[['learner','Mutaxassis','Kasb o‘rganaman, ish va buyurtma qidiraman'],['employer','Ish beruvchi','Mutaxassis qidiraman, e’lon joylayman'],['mentor','Mentor','Tajribam bilan yordam beraman']];
@@ -693,24 +789,24 @@ const gbox=t=>GCID?`<div class="gsign"><div class="gor small muted"><span>yoki</
 function authPage(){
  if(ME)return `<div class="card onb"><h2>Siz tizimdasiz</h2><p class="muted">${esc(ME.name)}${ME.email?' · '+esc(ME.email):ME.phone?' · ***'+esc(ME.phone):''}</p><div class="flex" style="margin-top:16px"><a class="btn" href="#/home">Davom etish</a><button class="btn sec" data-act="logout">Chiqish</button></div></div>`;
  const tabs=t=>`<div class="tabs2" role="tablist"><button type="button" role="tab" aria-selected="${t==='in'}" data-act="atab" data-v="in">Kirish</button><button type="button" role="tab" aria-selected="${t==='up'}" data-act="atab" data-v="up">Ro‘yxatdan o‘tish</button></div>`;
- if(authTab==='code')return `<div class="card onb auth"><h2>Emailni tasdiqlang</h2><p class="muted small" style="margin:6px 0 14px"><b>${esc(authEmail)}</b> manziliga 6 xonali kod yubordik. Xat ko‘rinmasa, «Spam» papkasini ham tekshiring.</p>
-  <form data-form="vcode" class="form"><div><label for="vc">Tasdiqlash kodi</label><input id="vc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" pattern="[0-9]{6}" placeholder="123456"></div>
-  <button class="btn lg">${spin('vcode','Tasdiqlash','Tekshirilmoqda…')}</button><div class="flex between"><button type="button" class="linkb small" data-act="resend" data-v="verify">${spin('resend','Kodni qayta yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></div></form></div>`;
+ if(authTab==='code')return `<div class="card onb auth"><h2>Emailni tasdiqlang</h2><p class="muted small" style="margin:6px 0 14px"><b>${esc(authEmail)}</b> manziliga 6 xonali kod yubordik. Xat 1–2 daqiqada kelmasa, «Spam» papkasini tekshiring yoki email to‘g‘ri yozilganini qarang.</p>
+  <form data-form="vcode" class="form"><div><label for="vc">Tasdiqlash kodi</label><input id="vc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" placeholder="123456"></div>
+  <button class="btn lg">${spin('vcode','Tasdiqlash','Tekshirilmoqda…')}</button><div class="flex between"><button type="button" class="linkb small" data-act="resend" data-v="verify">${spin('resend','Kodni qayta yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="chemail">Email xato? O‘zgartirish</button></div></form></div>`;
  if(authTab==='pending')return `<div class="card onb"><h2>Arizangiz qabul qilindi</h2><p class="muted" style="margin-top:8px">${authMsg||'Hisobingizni admin tekshiradi.'} Tasdiqlangach, <b>${esc(authEmail)}</b> manziliga xat keladi va hisobingiz faollashadi.</p><div class="flex" style="margin-top:14px"><button type="button" class="btn sec" data-act="atab" data-v="in">Kirish sahifasi</button></div></div>`;
  if(authTab==='forgot')return `<div class="card onb auth"><h2>Parolni tiklash</h2><p class="muted small" style="margin:6px 0 14px">Emailingizga tiklash kodi yuboramiz.</p>
   <form data-form="forgot" class="form"><div><label for="fe">Email</label><input id="fe" name="email" type="email" autocomplete="email" required value="${esc(authEmail)}"></div>
   <button class="btn lg">${spin('forgot','Kod yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></form></div>`;
  if(authTab==='reset')return `<div class="card onb auth"><h2>Yangi parol</h2><p class="muted small" style="margin:6px 0 14px"><b>${esc(authEmail)}</b> manziliga kod yuborildi (agar bu email ro‘yxatdan o‘tgan bo‘lsa).</p>
-  <form data-form="reset" class="form"><div><label for="rc">Kod</label><input id="rc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" placeholder="123456"></div>
+  <form data-form="reset" class="form"><div><label for="rc">Kod</label><input id="rc" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" placeholder="123456"></div>
   <div><label for="rnp">Yangi parol (kamida 6 belgi)</label><input id="rnp" name="password" type="password" autocomplete="new-password" required minlength="6"></div>
   <button class="btn lg">${spin('reset','Parolni saqlash','Saqlanmoqda…')}</button><div class="flex between"><button type="button" class="linkb small" data-act="resend" data-v="reset">${spin('resend','Kodni qayta yuborish','Yuborilmoqda…')}</button><button type="button" class="linkb small" data-act="atab" data-v="in">Orqaga</button></div></form></div>`;
  const up=authTab==='up';
  return `<div class="card onb auth">${tabs(up?'up':'in')}
  ${up?`<form data-form="reg" class="form"><fieldset><legend>Men —</legend><div class="kinds">${KINDS.map(k=>`<label class="kind"><input type="radio" name="kind" value="${k[0]}" ${regKind===k[0]?'checked':''}><span><b>${k[1]}</b><small>${k[2]}</small></span></label>`).join('')}</div></fieldset>
   ${regKind==='employer'?`<div><label for="rco">Kompaniya yoki tashkilot</label><input id="rco" name="co" required maxlength="80"></div>`:''}
-  ${regKind!=='learner'?`<div><label for="rab">${regKind==='employer'?'Faoliyatingiz va qanday mutaxassis kerak':'Tajribangiz va qaysi sohada yordam bera olasiz'}</label><textarea id="rab" name="about" rows="3" required maxlength="600"></textarea></div><div><label for="rct">Aloqa (Telegram yoki sayt, ixtiyoriy)</label><input id="rct" name="contact" maxlength="120"></div><p class="small muted">${regKind==='employer'?'Ish beruvchi':'Mentor'} hisobi admin tasdiqlagandan keyin faollashadi. Tasdiqlangach emailingizga xabar keladi.</p>`:'<p class="small muted">Keyin AI siz bilan qisqa suhbat qilib, profilingizni to‘ldiradi. Telefon raqamini keyinroq profilda qo‘shasiz.</p>'}
+  ${regKind!=='learner'?`<div><label for="rab">${regKind==='employer'?'Faoliyatingiz va qanday mutaxassis kerak':'Tajribangiz va qaysi sohada yordam bera olasiz'}</label><textarea id="rab" name="about" rows="3" required maxlength="600"></textarea></div>${ctFields()}<p class="small muted">${regKind==='employer'?'Ish beruvchi':'Mentor'} hisobi admin siz bilan bog‘lanib, hujjatlarni ko‘rgandan keyin tasdiqlanadi. Shu vaqtgacha saytga kirib, ariza holatini kuzatishingiz mumkin.</p>`:'<p class="small muted">Keyin AI siz bilan qisqa suhbat qilib, profilingizni to‘ldiradi. Telefon raqamini keyinroq profilda qo‘shasiz.</p>'}
   <div><label for="rn">Ism va familiya</label><input id="rn" name="name" required maxlength="60" autocomplete="name"></div>
-  <div class="row2"><div><label for="re">Email</label><input id="re" name="email" type="email" autocomplete="email" required placeholder="ism@gmail.com"></div><div><label for="rw">Parol (kamida 6 belgi)</label><input id="rw" name="password" type="password" autocomplete="new-password" required minlength="6"></div></div>
+  <div><label for="re">Email</label><input id="re" name="email" type="email" autocomplete="email" required placeholder="ism@gmail.com"></div><div><label for="rw">Parol (kamida 6 belgi)</label><input id="rw" name="password" type="password" autocomplete="new-password" required minlength="6"></div>
   <button class="btn lg">${spin('reg','Ro‘yxatdan o‘tish','Yuborilmoqda…')}</button>${gbox('signup_with')}</form>`
  :`<form data-form="signin" class="form"><div><label for="lp">Email yoki telefon</label><input id="lp" name="login" autocomplete="username" required placeholder="ism@gmail.com"></div>
   <div><label for="lw">Parol</label><input id="lw" name="password" type="password" autocomplete="current-password"></div>
@@ -721,10 +817,10 @@ PAGES.register=()=>{if(!['up','code','pending'].includes(authTab))authTab='up';r
 ACT.atab=d=>{authTab=d.v;if(d.v==='up'&&route()!=='register')location.hash='#/register';else if(d.v==='in'&&route()!=='login')location.hash='#/login';else update();setTimeout(()=>$({up:'#rn',in:'#lp',forgot:'#fe'}[authTab]||'#vc')?.focus(),40)};
 ACT.signup=()=>{authTab='up';location.hash='#/register'};
 document.addEventListener('change',e=>{if(e.target.name==='kind'&&e.target.closest('form[data-form=reg]')){const f=e.target.form,keep=Object.fromEntries(new FormData(f));regKind=e.target.value;update();
- for(const k of ['name','email','password'])if(keep[k]&&document.querySelector(`form[data-form=reg] [name=${k}]`))document.querySelector(`form[data-form=reg] [name=${k}]`).value=keep[k]}});
+ for(const k of ['name','email','password','co','about','contact'])if(keep[k]&&document.querySelector(`form[data-form=reg] [name=${k}]`))document.querySelector(`form[data-form=reg] [name=${k}]`).value=keep[k]}});
 // kirgandan keyin: holatni olish va o‘z sahifasiga o‘tish
 const signedIn=async r=>{ME=r.user;if(r.state)S=mergeState(r.state);else if(S.user){ready=true;CLOUD.push()}ready=true;authTab='in';save();await loadApps();toast('Xush kelibsiz, '+ME.name);
- if(ROLE()==='learner'&&!S.user){draft={name:ME.name,goal:'',interests:[],acc:[]};step=1;location.hash='#/start';return}
+ if(ROLE()==='learner'&&(!S.user||r.new&&!S.goal&&!(S.interests||[]).length)){draft={name:ME.name,goal:'',interests:[],acc:[]};S.user=null;step=1;location.hash='#/start';return}
  location.hash='#/home';setTimeout(guard,50)};
 // server javobi: kod kerak / admin tasdig‘i kutilmoqda / kirildi
 const authReply=async r=>{if(r.verify){authEmail=r.email;authTab='code';update();setTimeout(()=>$('#vc')?.focus(),40);return}
@@ -732,40 +828,81 @@ const authReply=async r=>{if(r.verify){authEmail=r.email;authTab='code';update()
  if(r.user)await signedIn(r)};
 const authErr=e=>{if(e.data?.verify){authReply(e.data);toast('Avval emailni tasdiqlang: kod yuborildi');return true}return false};
 document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.form;if(!['reg','signin','vcode','forgot','reset'].includes(k))return;e.preventDefault();e.stopImmediatePropagation();const d=Object.fromEntries(new FormData(f));
+ if(k==='reg'){const bad=emailTypo(d.email);if(bad){toast(bad,1);$('#re')?.focus();return}lastReg=d}
  if(k==='reg')run('reg',async()=>{const kind=d.kind||'learner';authEmail=(d.email||'').trim().toLowerCase();
-  await authReply(await api('register',{body:{...d,kind,state:kind==='learner'&&S.user?S:{user:d.name}}}));regKind=kind;toast('Kod emailingizga yuborildi')});
+  try{await authReply(await api('register',{body:{...d,kind,state:kind==='learner'&&S.user?S:{user:d.name}}}));regKind=kind;toast('Kod emailingizga yuborildi')}
+  catch(er){if(er.status===409&&/«Kirish»/.test(er.message||'')){authTab='in';location.hash='#/login';update();setTimeout(()=>{const l=$('#lp'),w=$('#lw');if(l)l.value=authEmail;w?.focus()},60)}throw er}}).then(()=>{
+  // xato bo‘lsa yozilgan ma’lumot o‘chmasin
+  const f2=$('form[data-form=reg]');if(f2&&lastReg)for(const n of ['name','email','password','co','about','contact']){const el=f2.querySelector(`[name=${n}]`);if(el&&!el.value&&lastReg[n])el.value=lastReg[n]}});
  if(k==='signin')run('signin',async()=>{try{await authReply(await api('login',{body:d}))}catch(er){if(!authErr(er))throw er}});
  if(k==='vcode')run('vcode',async()=>{await authReply(await api('verify',{body:{email:authEmail,code:d.code}}))});
  if(k==='forgot')run('forgot',async()=>{authEmail=(d.email||'').trim().toLowerCase();await api('code',{body:{email:authEmail,kind:'reset'}});authTab='reset';update();setTimeout(()=>$('#rc')?.focus(),40)});
  if(k==='reset')run('reset',async()=>{const r=await api('reset',{body:{email:authEmail,code:d.code,password:d.password}});if(r.user){toast('Parol yangilandi');await signedIn(r)}else{toast(r.error||'Parol yangilandi',1);authTab='in';update()}})},true);
+// email domenidagi keng tarqalgan xatolar (gmial.com, gmail.con…)
+const MAILFIX={'gmial.com':'gmail.com','gmai.com':'gmail.com','gmal.com':'gmail.com','gamil.com':'gmail.com','gmail.co':'gmail.com','gmail.con':'gmail.com','gmail.cm':'gmail.com','gmail.om':'gmail.com','gmail.ru':'gmail.com','gmail.uz':'gmail.com','gmaill.com':'gmail.com','gnail.com':'gmail.com','gmail.comm':'gmail.com','mail.ry':'mail.ru','mail.r':'mail.ru','yandex.r':'yandex.ru','yandex.ry':'yandex.ru','yahoo.con':'yahoo.com','outlook.con':'outlook.com','hotmail.con':'hotmail.com','icloud.con':'icloud.com'};
+const emailTypo=v=>{v=String(v||'').trim().toLowerCase();const m=v.match(/^([^@\s]+)@([^@\s]+)$/);if(!m)return 'Email manzilini to‘g‘ri kiriting (masalan, ism@gmail.com)';
+ const fix=MAILFIX[m[2]];if(fix)return `Email xato yozilganga o‘xshaydi: ${m[1]}@${fix} demoqchimisiz?`;if(!/\.[a-z]{2,}$/.test(m[2]))return 'Email oxiri to‘liq emas (masalan, @gmail.com)';return ''};
+let lastReg=null;
+ACT.chemail=()=>{authTab='up';regKind=lastReg?.kind||regKind;location.hash='#/register';update();setTimeout(()=>{const f=$('form[data-form=reg]');if(f&&lastReg)for(const k of ['name','email','co','about','contact']){const el=f.querySelector(`[name=${k}]`);if(el&&lastReg[k])el.value=lastReg[k]}const e=$('#re');if(e){e.focus();e.select()}},60)};
+// kod nusxalanganda bo‘sh joy / tire tushib qolsa — faqat raqamlar qoladi
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='vc'||t.id==='rc'){const v=t.value.replace(/\D/g,'').slice(0,6);if(v!==t.value)t.value=v}},true);
 ACT.resend=d=>run('resend',async()=>{await api('code',{body:{email:authEmail,kind:d.v}});toast('Kod qayta yuborildi')});
 // Google orqali kirish / ro‘yxatdan o‘tish (Google Identity Services)
 let gsiP=null;
 const gsi=()=>gsiP||(gsiP=new Promise((ok,no)=>{const x=document.createElement('script');x.src='https://accounts.google.com/gsi/client';x.async=true;x.onload=ok;x.onerror=()=>{gsiP=null;no()};document.head.append(x)}));
 const gCallback=resp=>run('google',async()=>{const f=$('form[data-form=reg]'),d=f?Object.fromEntries(new FormData(f)):{};
  const kind=f?(d.kind||'learner'):'learner';
- if(kind!=='learner'&&(!d.about||kind==='employer'&&!d.co)){toast('Avval kompaniya va faoliyat maydonlarini to‘ldiring, keyin Google tugmasini bosing',1);return}
+ if(kind!=='learner'&&(!d.about||kind==='employer'&&!d.co||!d.contact)){toast('Avval kompaniya, faoliyat va aloqa maydonlarini to‘ldiring, keyin Google tugmasini bosing',1);return}
  try{await authReply(await api('auth/google',{body:{credential:resp.credential,kind,co:d.co||'',about:d.about||'',contact:d.contact||'',state:S.user?S:undefined}}))}
  catch(er){if(er.status===403){authMsg='';toast(er.message,1);return}throw er}});
 const gRender=()=>{const el=$('#gbtn');if(!el||el.dataset.done||!GCID)return;el.dataset.done=1;
  gsi().then(()=>{if(!el.isConnected)return;google.accounts.id.initialize({client_id:GCID,callback:gCallback,ux_mode:'popup',auto_select:false});
   google.accounts.id.renderButton(el,{theme:'outline',size:'large',text:el.dataset.text||'continue_with',shape:'pill',width:Math.min(360,el.clientWidth||320),locale:'uz'})}).catch(()=>{el.innerHTML='<p class="small muted">Google tugmasini yuklab bo‘lmadi</p>'})};
 new MutationObserver(gRender).observe(document.getElementById('app'),{childList:true,subtree:true});
+// parolni ko‘rsatish / yashirish tugmasi (barcha parol maydonlari uchun)
+const EYE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const pwEnhance=()=>document.querySelectorAll('#app input[type=password]:not([data-pw]),#app input[data-pwshown]:not([data-pw])').forEach(i=>{i.dataset.pw=1;const w=document.createElement('div');w.className='pwrap';i.parentNode.insertBefore(w,i);w.append(i);
+ const b=document.createElement('button');b.type='button';b.className='pwbtn';b.setAttribute('aria-label','Parolni ko‘rsatish');b.setAttribute('aria-pressed','false');b.innerHTML=EYE;
+ b.onclick=()=>{const on=i.type==='password';i.type=on?'text':'password';b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',on?'Parolni yashirish':'Parolni ko‘rsatish');b.classList.toggle('on',on);i.focus()};w.append(b)});
+new MutationObserver(pwEnhance).observe(document.getElementById('app'),{childList:true,subtree:true});
 // eski «boshlash» sahifasi: hisobsiz bo‘lsa — ro‘yxatdan o‘tish
 const _onbR=window.onboarding;
 window.onboarding=function(){if(!ME&&step===0){authTab='up';return authPage()}return _onbR()};
 
 /* ---------- ariza holati (ish beruvchi / mentor bo‘lish) ---------- */
 PAGES.apply=function(){
- const kind=ME?.kind||'employer',nm=kind==='mentor'?'Mentor':'Ish beruvchi';
+ const kind=ME?.kind||'employer',nm=kind==='mentor'?'Mentor':'Ish beruvchi',a=ME?.app||{};
  if(!ME)return authPage();
- if(ME.emp==='pending')return `<div class="card onb"><h2>Arizangiz ko‘rib chiqilmoqda</h2><p class="muted" style="margin-top:8px">${nm} arizangizni admin tekshirmoqda. Tasdiqlangach, shu hisobga kirganingizda ${kind==='mentor'?'mentor':'ish beruvchi'} sahifasi ochiladi.</p><div class="flex" style="margin-top:14px"><button class="btn sec sm" data-act="empchk">Holatni tekshirish</button><button class="btn text sm" data-act="logout">Chiqish</button></div></div>`;
- return `<div class="card onb"><h2>${ME.emp==='no'?'Arizangiz rad etildi':'Ish beruvchi yoki mentor bo‘lish'}</h2><p class="muted small" style="margin:6px 0 14px">${ME.emp==='no'?'Ma’lumotni aniqlashtirib qayta yuboring.':'Admin arizangizni tekshirib tasdiqlaydi.'}</p>
+ if(ME.emp==='pending'&&!apEdit){apPoll();
+  const docs=kind==='mentor'?['Diplom yoki sertifikat (bor bo‘lsa)','Ish tajribangizni ko‘rsatuvchi namuna yoki portfolio','Shaxsni tasdiqlovchi hujjat']:['Korxona guvohnomasi yoki STIR','Rahbar yoki vakilning shaxsini tasdiqlovchi hujjat','Qanday mutaxassis kerakligi haqida qisqa ma’lumot'];
+    return `<div class="wait">
+  <section class="wait-hero" aria-labelledby="wth"><div class="wait-ring" aria-hidden="true"><span></span><span></span>${icon('clock')}</div>
+   <h2 id="wth">Arizangiz admin ko‘rib chiqishini kutmoqda</h2>
+   <p class="wait-lead">${nm} sifatidagi arizangiz qabul qilindi. Admin siz bilan bog‘lanib, kerakli hujjatlarni so‘raydi va shundan keyin hisobingizni faollashtiradi.</p>
+   <p class="wait-note" role="status">Bu sahifani yopsangiz ham bo‘ladi. Tasdiqlansa, emailingizga xat keladi va shu hisobga kirganingizda ${kind==='mentor'?'mentor':'ish beruvchi'} sahifasi ochiladi.</p></section>
+  <ol class="wait-steps" aria-label="Ariza bosqichlari">
+   <li class="done"><b>Ariza yuborildi</b><small>${a.at?new Date(a.at*1000).toLocaleDateString('uz-UZ'):'Qabul qilindi'}</small></li>
+   <li class="now" aria-current="step"><b>Admin siz bilan bog‘lanadi</b><small>Odatda 1–2 ish kuni ichida</small></li>
+   <li><b>Hisob tasdiqlanadi</b><small>Emailingizga xabar keladi</small></li></ol>
+  <div class="wait-grid">
+   <section class="card"><h3>Tayyorlab qo‘ying</h3><ul class="points">${docs.map(x=>`<li>${x}</li>`).join('')}</ul></section>
+   <section class="card"><h3>Admin shu aloqalar orqali bog‘lanadi</h3><p class="wait-ct">${a.contact?linkCt(a.contact):(a.phone?linkCt('+'+a.phone):'—')}</p>
+    <button class="btn text sm" data-act="apedit">Aloqani o‘zgartirish</button></section></div>
+  <div class="flex"><button class="btn sec" data-act="empchk">${spin('empchk','Holatni tekshirish','Tekshirilmoqda…')}</button><button class="btn text" data-act="logout">Chiqish</button></div></div>`}
+ const v=ME.emp==='no'||apEdit?a:{};
+ return `<div class="card onb"><h2>${ME.emp==='no'?'Arizangiz rad etildi':apEdit?'Arizani yangilash':'Ish beruvchi yoki mentor bo‘lish'}</h2><p class="muted small" style="margin:6px 0 14px">${ME.emp==='no'?'Ma’lumotni aniqlashtirib qayta yuboring. Savol bo‘lsa, admin xatiga javob yozing.':'Admin siz bilan bog‘lanib, hujjatlarni ko‘rgach tasdiqlaydi.'}</p>
  <form data-form="empapply" class="form"><div><label for="ek">Kim sifatida</label><select id="ek" name="kind"><option value="employer" ${kind==='employer'?'selected':''}>Ish beruvchi</option><option value="mentor" ${kind==='mentor'?'selected':''}>Mentor</option></select></div>
- <div><label for="eco">Kompaniya (ish beruvchi uchun)</label><input id="eco" name="co" maxlength="80"></div><div><label for="eab">Faoliyat yoki tajriba</label><textarea id="eab" name="about" rows="3" required maxlength="600"></textarea></div><div><label for="ect">Aloqa</label><input id="ect" name="contact" maxlength="120"></div>
- <div><button class="btn">${spin('empapply','Ariza yuborish','Yuborilmoqda…')}</button></div></form></div>`};
+ <div><label for="eco">Kompaniya (ish beruvchi uchun)</label><input id="eco" name="co" maxlength="80" value="${esc(v.co&&v.co!=='Mentor'?v.co:'')}"></div><div><label for="eab">Faoliyat yoki tajriba</label><textarea id="eab" name="about" rows="3" required maxlength="600">${esc(v.about||'')}</textarea></div>
+ ${ctFields(v)}
+ <div class="flex"><button class="btn">${spin('empapply','Ariza yuborish','Yuborilmoqda…')}</button>${apEdit?'<button type="button" class="btn text" data-act="apcancel">Bekor qilish</button>':''}</div></form></div>`};
+let apEdit=false,apT=0;
+ACT.apedit=()=>{apEdit=true};
+ACT.apcancel=()=>{apEdit=false;api('me').then(r=>{if(r.user){ME=r.user;update()}})};
+// kutish sahifasida holat har 30 soniyada o‘zi tekshiriladi
+function apPoll(){if(apT)return;apT=setInterval(async()=>{if(route()!=='apply'||!ME||ME.emp!=='pending'){clearInterval(apT);apT=0;return}
+ try{const r=await api('me');if(r.user&&r.user.emp!=='pending'){ME=r.user;clearInterval(apT);apT=0;toast(ME.emp==='ok'?'Hisobingiz tasdiqlandi!':'Arizangiz bo‘yicha qaror chiqdi');location.hash='#/home';setTimeout(guard,50)}}catch(e){}},30000)}
 document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.form!=='empapply'||!f.elements.kind)return;e.preventDefault();e.stopImmediatePropagation();
- const d=Object.fromEntries(new FormData(f));run('empapply',async()=>{const r=await api('employer/apply',{body:d});ME={...ME,emp:r.emp,kind:r.kind};toast('Ariza yuborildi');location.hash='#/apply';update()})},true);
+ const d=Object.fromEntries(new FormData(f));run('empapply',async()=>{const r=await api('employer/apply',{body:d});ME=r.user||{...ME,emp:r.emp,kind:r.kind};apEdit=false;toast('Ariza yuborildi');location.hash='#/apply';update()})},true);
 const _empR=window.employer;
 window.employer=function(){const r=ROLE();if(r==='employer'||r==='admin')return _empR();if(!ME)return authPage();return PAGES.apply()};
 ACT.empchk=()=>run('empchk',async()=>{const r=await api('me');if(r.user)ME=r.user;toast(ROLE()==='applicant'?(ME.emp==='no'?'Ariza rad etildi':'Hali ko‘rib chiqilmoqda'):'Tasdiqlandi!');location.hash='#/home';setTimeout(guard,50)});
@@ -795,6 +932,8 @@ document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.form!=='mre
 
 /* ---------- admin: arizalar va rollar ---------- */
 const RL={learner:'Mutaxassis',employer:'Ish beruvchi',mentor:'Mentor'};
+// yon paneldagi kartochka: admin / ish beruvchi / mentor uchun daraja emas, rol ko‘rinadi
+window.roleLabel=()=>!ME?'':ME.admin?'Admin':ME.emp==='pending'?'Tasdiq kutilmoqda':ME.role==='employer'?'Ish beruvchi':ME.role==='mentor'?'Mentor':'';
 PAGES.adminroles=function(){if(!ME?.admin)return PAGES.admin();if(!ADM)loadAdm();return admCard()};
 const _admP=PAGES.admin;
 PAGES.admin=function(){let h=_admP();if(!ME?.admin||!AUS)return h;
@@ -821,6 +960,189 @@ PAGES.profile=function(){const h=_profPh();if(!ME)return h;
 document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.form!=='phone')return;e.preventDefault();e.stopImmediatePropagation();
  const v=f.elements.phone.value.trim();if(v.startsWith('***')){toast('Yangi raqamni kiriting',1);return}
  run('phone',async()=>{const r=await api('profile/phone',{body:{phone:v}});ME=r.user;toast(v?'Telefon raqam saqlandi':'Telefon raqam o‘chirildi')})},true);
+/* ---------- AI USTOZ: yo‘nalish bo‘yicha to‘liq kurs (mentorlar o‘rniga) ---------- */
+// Holat: S.course[yo‘nalish] = {plan:{title,lessons}, cur, read:{i:[bo‘lim]}, quiz:{i:%}, task:{i:baho}, done:{i:1}, exam:%, cert:vaqt}
+const CPLAN={},CLES={},CEXAM={},CLOAD={},CERR={},CRES={};
+const cst=a=>{S.course=S.course&&typeof S.course==='object'?S.course:{};return S.course[a]||(S.course[a]={cur:0,read:{},quiz:{},task:{},done:{}})};
+const cLoad=(key,fn)=>{if(CLOAD[key])return;CLOAD[key]=1;delete CERR[key];fn().catch(e=>{CERR[key]=e.message||'Xato'}).finally(()=>{delete CLOAD[key];if(['learn','home'].includes(route()))update()})};
+const needPlan=a=>cLoad('p:'+a,async()=>{const p=await api('course/plan',{body:{area:a}});CPLAN[a]=p;const st=cst(a);st.plan={title:p.title,lessons:p.lessons.map(l=>l.title)};save()});
+const needLes=(a,i)=>cLoad(`l:${a}:${i}`,async()=>{CLES[a+':'+i]=await api('course/lesson',{body:{area:a,i}})});
+const needExam=a=>cLoad('e:'+a,async()=>{CEXAM[a]=await api('course/exam',{body:{area:a}})});
+const cDone=st=>Object.keys(st.done||{}).length;
+const cUnlocked=(st,i)=>i===0||!!st.done[i-1]||!!st.done[i];
+const cWait=t=>`<div class="cwait" role="status"><span class="spin" aria-hidden="true"></span><p>${t}</p><p class="small muted">Birinchi marta bir necha soniya oladi, keyin dars darhol ochiladi.</p></div>`;
+const cErr=(k,retry)=>CERR[k]?`<div class="card"><p style="color:var(--warn)">${esc(CERR[k])}</p><button class="btn sm" data-act="cretry" data-v="${esc(retry)}">Qayta urinish</button></div>`:'';
+const para=t=>esc(t).split(/\n+/).map(x=>`<p>${x}</p>`).join('');
+// o‘zbekcha ovoz: serverdagi edge-tts (brauzerlarda o‘zbek ovozi yo‘q)
+let cAudio=null,cAudioBtn=null;
+async function ttsPlay(text,btn){
+ if(cAudio){cAudio.pause();const was=cAudioBtn;cAudio=null;cAudioBtn&&(cAudioBtn.textContent='Tinglash');if(was===btn)return}
+ try{btn&&(btn.textContent='Yuklanmoqda…');const r=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+  if(!r.ok)throw 0;const a=new Audio(URL.createObjectURL(await r.blob()));cAudio=a;cAudioBtn=btn;btn&&(btn.textContent='To‘xtatish');
+  a.onended=()=>{if(cAudio===a){cAudio=null;btn&&(btn.textContent='Tinglash')}};await a.play()}
+ catch(e){btn&&(btn.textContent='Tinglash');speak(text)}}
+function courseView(){
+ const dir=myDir();
+ if(!dir)return dirBar('')+`<section class="card onb"><h2>Yo‘nalishingizni tanlang</h2><p class="muted" style="margin-top:8px">Tanlagan yo‘nalishingiz bo‘yicha AI ustoz sizga noldan boshlab 6 ta darslik to‘liq kurs o‘tadi: tushuntirish, misollar, amaliy topshiriq, test va yakuniy imtihon. Oxirida sertifikat CV’ingizga qo‘shiladi.</p></section>`;
+ const st=cst(dir),P=CPLAN[dir];
+ if(!P){needPlan(dir);return dirBar(dir)+(cErr('p:'+dir,'p')||cWait('AI ustoz kurs rejasini tayyorlamoqda…'))}
+ const n=P.lessons.length,dn=cDone(st),allDone=dn>=n;
+ if(st.cur==null||(st.cur!=='exam'&&!cUnlocked(st,st.cur)))st.cur=0;
+ const list=`<ol class="clist" aria-label="Kurs darslari">${P.lessons.map((l,i)=>{const ok=st.done[i],open=cUnlocked(st,i),cur=st.cur===i;
+  return `<li><button type="button" class="${cur?'cur':''} ${ok?'ok':''}" data-act="cles" data-v="${i}" ${open?'':'disabled'} aria-current="${cur?'step':'false'}"><span class="n" aria-hidden="true">${ok?'✓':open?i+1:'🔒'}</span><span>${esc(l.title)}${open?'':'<small>Oldingi darsni tugating</small>'}</span></button></li>`}).join('')}
+  <li><button type="button" class="${st.cur==='exam'?'cur':''} ${st.cert?'ok':''}" data-act="cles" data-v="exam" ${allDone?'':'disabled'}><span class="n" aria-hidden="true">${st.cert?'✓':'★'}</span><span>Yakuniy imtihon${allDone?'':'<small>Hamma darslardan keyin</small>'}</span></button></li></ol>`;
+ const head=`<header class="chead"><p class="area">${esc(dir)} · AI ustoz kursi</p><h2 class="ltitle">${esc(P.title)}</h2><p class="muted">${esc(P.intro)}</p>
+  <div class="cprog" role="progressbar" aria-label="Kurs jarayoni" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${dn}"><i style="width:${Math.round(dn/n*100)}%"></i></div><p class="small muted">${dn} / ${n} dars tugatildi${st.cert?' · sertifikat olindi':''}</p></header>`;
+ return dirBar(dir)+head+list+(st.cert&&st.cur==='exam'?certView(dir,P,st):st.cur==='exam'?examView(dir,st):lessonView(dir,st,st.cur))}
+function lessonView(a,st,i){
+ const L=CLES[a+':'+i];
+ if(!L){needLes(a,i);return cErr(`l:${a}:${i}`,'l')||cWait(`AI ustoz ${i+1}-darsni tayyorlamoqda…`)}
+ const rd=st.read[i]||[],allRead=L.sections.every((x,k)=>rd.includes(k)),res=CRES[a+':'+i],tk=st.task[i],v=(window.LVIDEOS?._areas||{})[a]||null;
+ return `<article class="lesson" aria-labelledby="clt">
+ <div class="cimg"><img src="${esc(L.img)}" alt="${esc(L.title)} — dars uchun rasm" loading="lazy" onerror="this.parentNode.remove()"></div>
+ <h3 id="clt" class="ctitle">${i+1}-dars. ${esc(L.title)}</h3><p class="cgoal"><b>Maqsad:</b> ${esc(L.goal)}</p>${para(L.intro)}
+ <ol class="secs csecs">${L.sections.map((x,k)=>{const r=rd.includes(k),sk=a+':'+i+':'+k,sim=(S.simp||{})[sk];return `<li class="${r?'read':''}"><h4><span class="n" aria-hidden="true">${r?'✓':k+1}</span>${esc(x.t)}</h4>${para(x.x)}
+  ${x.ex?`<div class="cex"><b>Misol:</b> ${esc(x.ex)}</div>`:''}${x.key?`<p class="ckey">${icon('check')} ${esc(x.key)}</p>`:''}
+  ${sim?`<div class="simp" role="region" aria-label="Soddalashtirilgan"><p class="eyebrow">Sodda tilda · AI</p><p>${esc(sim.text).replace(/\n/g,'<br>')}</p></div>`:''}
+  <div class="flex"><button class="btn sm" data-act="cread" data-v="${k}" ${r?'disabled':''}>${r?'✓ O‘qildi':'O‘qib bo‘ldim'}</button><button type="button" class="btn sec sm" data-act="ctts" data-v="${k}">Tinglash</button><button class="btn sec sm" data-act="csimp" data-v="${k}" ${busy['cs'+sk]?'disabled':''}>${busy['cs'+sk]?'…':'Soddaroq tushuntir'}</button><button class="btn text sm" data-act="cask" data-v="${k}">AI ustozdan so‘rash</button></div></li>`}).join('')}</ol>
+ ${L.terms?.length?`<section class="card cterms"><h4>Atamalar lug‘ati</h4><dl>${L.terms.map(t=>`<div><dt>${esc(t.w)}</dt><dd>${esc(t.m)}</dd></div>`).join('')}</dl></section>`:''}
+ ${L.task?.title?`<section class="card ctask"><h4>${icon('pen')} Amaliy topshiriq: ${esc(L.task.title)}</h4>${para(L.task.brief)}${L.task.steps?.length?`<ol>${L.task.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`:''}${L.task.criteria?.length?`<p class="small"><b>Baholash mezonlari:</b> ${L.task.criteria.map(esc).join('; ')}</p>`:''}
+  <form data-form="ctask" class="form"><div><label for="ctx">Ishingiz haqida yozing (nima qildingiz, qanday natija)</label><textarea id="ctx" name="text" rows="4" maxlength="4000" required>${esc(tk?.text||'')}</textarea></div><div><label for="cturl">Havola (ixtiyoriy: Canva, Google Drive va h.k.)</label><input id="cturl" name="url" type="url" placeholder="https://" value="${esc(tk?.url||'')}"></div><div><button class="btn sec">${spin('ctask','AI ustozga tekshirtirish','AI tekshirmoqda…')}</button></div></form>
+  ${tk?.score!=null?`<div class="match"><span class="tag ${tk.score>=70?'ok':''}">AI baho: ${+tk.score}/100 · ${esc(tk.verdict||'')}</span>${tk.good?.length?`<p class="small"><b>Yaxshi:</b> ${tk.good.map(esc).join('; ')}</p>`:''}${tk.fix?.length?`<p class="small"><b>Tuzating:</b> ${tk.fix.map(esc).join('; ')}</p>`:''}${tk.next?`<p class="small muted">${esc(tk.next)}</p>`:''}</div>`:''}</section>`:''}
+ <section class="card cquiz" aria-labelledby="cqh"><h4 id="cqh">Dars testi</h4>${allRead||st.done[i]?quizForm('cquiz',L.quiz,res,st.done[i]?`Dars tugatilgan · natija ${st.quiz[i]}%`:''):`<p class="muted">Test barcha bo‘limlarni o‘qib bo‘lgach ochiladi (${rd.length}/${L.sections.length}).</p>`}
+  ${st.done[i]&&i<CPLAN[a].lessons.length-1?`<button class="btn" data-act="cles" data-v="${i+1}">Keyingi dars ${icon('play')}</button>`:st.done[i]?`<button class="btn" data-act="cles" data-v="exam">Yakuniy imtihonga o‘tish</button>`:''}</section>
+ ${v?`<details class="card cvid"><summary>Qo‘shimcha: YouTube’dan demo video</summary><div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${v.id}" title="${esc(a)} bo‘yicha demo video" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${DEMO}</details>`:''}
+ </article>`}
+const quizForm=(kind,qs,res,doneMsg)=>`<form data-form="${kind}" class="form">${qs.map((q,k)=>{const r=res?.res?.[k];return `<fieldset class="cq ${r?(r.ok?'right':'wrong'):''}"><legend>${k+1}. ${esc(q.q)}</legend>${q.o.map((o,j)=>`<label class="choice"><input type="radio" name="q${k}" value="${j}" required ${res?.ans?.[k]===j?'checked':''}><span>${esc(o)}</span></label>`).join('')}${r?`<p class="small">${r.ok?'✓ To‘g‘ri.':`✗ To‘g‘ri javob: <b>${esc(q.o[r.a]||'')}</b>.`} ${esc(r.why||'')}</p>`:''}</fieldset>`}).join('')}
+ ${res?`<p class="cscore ${res.pass?'ok':''}" role="status">Natija: ${res.pct}% — ${res.pass?'o‘tdingiz!':'o‘tish uchun kamida 70% kerak. Xatolarni o‘qib, qayta urinib ko‘ring.'}</p>`:doneMsg?`<p class="small muted">${doneMsg}</p>`:''}
+ <div><button class="btn">${spin(kind,res&&!res.pass?'Qayta topshirish':'Javoblarni tekshirish','Tekshirilmoqda…')}</button></div></form>`;
+function examView(a,st){
+ const E=CEXAM[a];if(!E){needExam(a);return cErr('e:'+a,'e')||cWait('AI ustoz yakuniy imtihonni tayyorlamoqda…')}
+ return `<section class="card cexam"><h3>Yakuniy imtihon</h3><p class="muted">Butun kurs bo‘yicha 10 ta savol. 70% va undan yuqori natija bilan sertifikat olasiz — u avtomatik CV’ingizga qo‘shiladi.</p>${quizForm('cexam',E.quiz,CRES[a+':exam'],'')}</section>`}
+function certView(a,P,st){
+ return `<section class="cert" aria-label="Sertifikat"><p class="cert-k">INCLUSA · AI ustoz</p><h3>Sertifikat</h3><p class="cert-n">${esc(S.user||ME?.name||'')}</p><p>«${esc(P.title)}» kursini muvaffaqiyatli tugatdi</p><p class="cert-s">Yakuniy imtihon: <b>${+st.exam}%</b> · ${new Date(st.cert).toLocaleDateString('uz-UZ')}</p></section>
+ <div class="flex" style="margin-top:14px"><a class="btn" href="#/jobs">Ish e’lonlarini ko‘rish</a><button class="btn sec" data-act="mycv">CV’ni ko‘rish</button></div>`}
+ACT.cles=d=>{const a=myDir(),st=cst(a);if(d.v==='exam'){if(cDone(st)>=(CPLAN[a]?.lessons.length||6))st.cur='exam'}else if(cUnlocked(st,+d.v))st.cur=+d.v;save();CLOUD.push();setTimeout(()=>{$('#clt')?.focus();$('.chead')?.scrollIntoView({block:'start'})},60)};
+ACT.cretry=d=>{update()};
+ACT.cread=d=>{const a=myDir(),st=cst(a),i=st.cur,r=st.read[i]||(st.read[i]=[]);if(!r.includes(+d.v))r.push(+d.v);window.CLOUD?.track('lesson');save();CLOUD.push();
+ const L=CLES[a+':'+i];if(L&&L.sections.every((x,k)=>r.includes(k)))setTimeout(()=>{$('#cqh')?.scrollIntoView({block:'start',behavior:'smooth'});toast('Barcha bo‘limlar o‘qildi — endi testni ishlang')},80)};
+ACT.ctts=d=>{const a=myDir(),st=cst(a),L=CLES[a+':'+st.cur],x=L?.sections[+d.v];if(!x)return;const btn=document.querySelector(`[data-act=ctts][data-v="${d.v}"]`);ttsPlay(`${x.t}. ${x.x} Misol: ${x.ex||''}`,btn)};
+ACT.csimp=d=>{const a=myDir(),st=cst(a),L=CLES[a+':'+st.cur],x=L?.sections[+d.v];if(!x)return;const sk=a+':'+st.cur+':'+d.v;
+ run('cs'+sk,async()=>{const r=await api('ai/simplify',{body:{text:x.t+'. '+x.x,mode:'easy',lang:lc()}});(S.simp||(S.simp={}))[sk]=r;say(r.text)})};
+ACT.cask=d=>{const a=myDir(),st=cst(a),x=CLES[a+':'+st.cur]?.sections[+d.v];const q=$('#coq');if(q&&x){q.value=`«${x.t}» bo‘limini yana tushuntirib bering`;q.focus();q.scrollIntoView({block:'center'})}};
+const ansOf=(f,n)=>Array.from({length:n},(x,k)=>{const v=f.querySelector(`input[name=q${k}]:checked`);return v?+v.value:null});
+document.addEventListener('submit',e=>{const f=e.target,k=f.dataset.form;if(!['cquiz','cexam','ctask','coach'].includes(k))return;e.preventDefault();e.stopImmediatePropagation();
+ const a=myDir(),st=cst(a),i=st.cur;
+ if(k==='cquiz'){const L=CLES[a+':'+i];if(!L)return;const ans=ansOf(f,L.quiz.length);
+  run('cquiz',async()=>{const r=await api('course/check',{body:{area:a,i,answers:ans}});CRES[a+':'+i]={...r,ans};
+   if(r.pass&&!st.done[i]){st.done[i]=1;st.quiz[i]=r.pct;notify(`${i+1}-dars tugatildi: ${L.title} (${r.pct}%)`);toast('Tabriklaymiz! Dars tugatildi')}else if(r.pass){st.quiz[i]=Math.max(st.quiz[i]||0,r.pct)}
+   save();CLOUD.push();say(`Natija ${r.pct} foiz`)})}
+ if(k==='cexam'){const E=CEXAM[a];if(!E)return;const ans=ansOf(f,E.quiz.length);
+  run('cexam',async()=>{const r=await api('course/check',{body:{area:a,exam:true,answers:ans}});CRES[a+':exam']={...r,ans};
+   if(r.pass){st.exam=r.pct;st.cert=Date.now();notify(`Sertifikat: ${CPLAN[a]?.title||a} (${r.pct}%)`);toast('Tabriklaymiz! Sertifikat olindi va CV’ga qo‘shildi')}
+   save();CLOUD.push();say(`Imtihon natijasi ${r.pct} foiz`)})}
+ if(k==='ctask'){const L=CLES[a+':'+i];if(!L)return;const dd=Object.fromEntries(new FormData(f));
+  run('ctask',async()=>{const r=await api('ai/review',{body:{title:L.task.title,brief:L.task.brief,criteria:L.task.criteria,text:dd.text,url:safeUrl(dd.url)||'',lang:lc()}});
+   st.task[i]={...r,text:dd.text,url:safeUrl(dd.url)||''};save();CLOUD.push();say(`AI baho ${r.score}`)})}
+ if(k==='coach'){const q=(f.elements.q.value||'').trim();if(q)coachAsk(q)}},true);
+// o‘ng ustun: AI ustoz bilan suhbat (dars bo‘yicha)
+const coachKey=()=>{const a=myDir(),st=cst(a);return a+':'+(st.cur==='exam'?'exam':st.cur)};
+const coachLog=()=>{S.coach=S.coach&&typeof S.coach==='object'?S.coach:{};return S.coach[coachKey()]||(S.coach[coachKey()]=[])};
+async function coachAsk(q){const a=myDir(),st=cst(a),log=coachLog();if(busy.coach)return;log.push({me:1,t:q});
+ await run('coach',async()=>{const r=await api('ai/coach',{body:{area:a,i:st.cur==='exam'?0:st.cur,q,history:log.slice(-9,-1),lang:lc()}});log.push({t:r.a+(r.check?`\n\nTekshirib ko‘ramiz: ${r.check}`:''),fu:r.followup});say('AI ustoz: '+r.a);if(S.prefs.tts)ttsPlay(r.a)});
+ S.coach[coachKey()]=log.slice(-16);save();setTimeout(()=>{const l=$('.clog');if(l)l.scrollTop=l.scrollHeight;$('#coq')?.focus()},40)}
+ACT.coachq=d=>coachAsk(d.v);
+ACT.coachmic=()=>voice(x=>coachAsk(x));
+ACT.coachtts=d=>{const m=coachLog()[+d.v];if(m)ttsPlay(m.t,document.querySelector(`[data-act=coachtts][data-v="${d.v}"]`))};
+function coachView(){const a=myDir();if(!a)return '';const log=coachLog(),last=log[log.length-1],chips=busy.coach?[]:last&&!last.me?(last.fu||[]):['Bu darsni qisqacha tushuntiring','Amaliy misol keltiring','Topshiriqni qanday bajaraman?'];
+ return `<section class="card coach" aria-labelledby="coh"><h2 id="coh" class="flex" style="gap:8px">${icon('spark')} AI ustoz</h2><p class="small muted">Dars bo‘yicha istalgan savolni bering — tushuntiradi, misol keltiradi va tushunganingizni tekshiradi.</p>
+ <div class="clog" aria-live="polite">${log.length?'':`<div class="msg"><p>Salom${S.user?', '+esc(String(S.user).split(' ')[0]):''}! Men sizning AI ustozingizman. Tushunmagan joyingizni so‘rang.</p></div>`}${log.map((m,k)=>`<div class="msg${m.me?' me':''}">${para(m.t)}${m.me?'':`<button type="button" class="btn text sm" data-act="coachtts" data-v="${k}">Tinglash</button>`}</div>`).join('')}${busy.coach?'<div class="msg"><p><span class="spin" aria-hidden="true"></span> O‘ylayapman…</p></div>':''}</div>
+ ${chips.length?`<div class="chips">${chips.map(c=>`<button type="button" class="btn sec sm" data-act="coachq" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}
+ <form data-form="coach" class="console"><label class="sr" for="coq">Savolingiz</label><input id="coq" name="q" class="grow" maxlength="800" autocomplete="off" placeholder="Savolingizni yozing yoki ayting" ${busy.coach?'disabled':''}><button type="button" class="mic${recOn?' rec':''}" data-act="coachmic" aria-label="Ovoz bilan so‘rash">${icon('mic')}</button><button class="btn" ${busy.coach?'disabled':''}>So‘rash</button></form><p class="small muted" style="margin-top:10px">Jonli maslahat kerakmi? <a href="#/mentors">Mentor toping</a></p></section>`}
+window.learn=PAGES.learn=courseView;
+consoleBar=function(r){return r==='learn'?'':_cbar(r)};
+tutor=function(){return coachView()};
+TITLES.learn='AI ustoz bilan o‘rganish';
+// yo‘nalish almashsa — o‘sha kurs ochiladi
+document.addEventListener('change',e=>{if(e.target.matches('[data-dir]'))setTimeout(()=>{const a=myDir();if(a)needPlan(a)},0)},true);
+// ball (SkillScore) va CV uchun kurs natijalari
+window.courseItems=()=>{let les=0,q=0,cert=0;for(const a in (S.course||{})){const st=S.course[a];les+=cDone(st);q+=Object.values(st.quiz||{}).reduce((x,y)=>x+Math.round((+y||0)/25),0);if(st.cert)cert++}
+ // boshlang‘ich kurs to‘liq tugasa ~74 ball («Rivojlanayotgan») — darhol «Ekspert» bo‘lib qolmasin
+ return [['AI ustoz darslari',les*5,`${les} ta tugatilgan dars × 5`],['Dars testlari (AI kurs)',q,'har test natijasiga qarab 4 gacha'],['Sertifikatlar',cert*20,`${cert} ta sertifikat × 20`]]};
+window.courseCV=()=>{const out=[],certs=[];for(const a in (S.course||{})){const st=S.course[a],P=st.plan;if(!P)continue;
+  Object.keys(st.done||{}).forEach(i=>out.push({title:P.lessons[+i]||`${+i+1}-dars`,area:a,parts:'AI kurs',quiz:st.quiz?.[i]!=null?st.quiz[i]+'%':''}));
+  if(st.cert)certs.push({title:P.title,pct:st.exam,at:Math.round(st.cert/1000)})}return {lessons:out,certs}};
+
+/* ---------- onlayn CV: INCLUSA’dagi o‘qish natijalaridan avtomatik ---------- */
+function cvData(){
+ const les=LESSONS.filter(l=>doneOf(l)).map(l=>({title:l.title,area:l.area,parts:`${doneOf(l)}/${l.s.length}`,quiz:quizDone(l)?`${Math.round(rightOf(l)/l.q.length*100)}%`:''}));
+ const cc=window.courseCV?window.courseCV():{lessons:[],certs:[]};les.unshift(...cc.lessons);
+ return {certs:cc.certs,name:S.user||ME?.name||'',headline:S.headline||'',bio:S.bio||'',dir:(typeof myDir==='function'&&myDir())||'',level:level(score()),score:score(),
+  skills:S.skills||[],langs:S.langs||[],acc:(S.acc||[]).filter(x=>typeof x==='string'),lessons:les,
+  projects:S.projects.map(p=>({title:p.title,desc:p.desc||'',url:safeUrl(p.url)||'',ai:p.ai?String(p.ai.score):''})),avatar:S.avatar||'',
+  email:ME?.email||'',phone:ME?.phone?'***'+ME.phone:''}}
+function cvHTML(c){
+ const ini=esc((c.name||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase());
+ const sec=(t,b)=>b?`<section><h3>${t}</h3>${b}</section>`:'';
+ return `<article class="cv" lang="uz"><header class="cv-top"><div class="cv-ph">${c.avatar?`<img src="${esc(c.avatar)}" alt="">`:`<span>${ini}</span>`}</div>
+ <div><h2>${esc(c.name)}</h2>${c.headline?`<p class="cv-hl">${esc(c.headline)}</p>`:c.dir?`<p class="cv-hl">${esc(c.dir)} yo‘nalishi bo‘yicha mutaxassis</p>`:''}
+ <p class="cv-ct">${[c.phone&&`Tel: ${esc(c.phone)}`,c.email&&esc(c.email),c.tel2&&esc(c.tel2)].filter(Boolean).join('<br>')}</p></div>
+ <div class="cv-score"><b>${+c.score||0}</b><span>SkillScore</span><small>${esc(c.level||'')}</small></div></header>
+ <div class="cv-body"><div>
+ ${sec('O‘zim haqimda',c.bio?`<p>${esc(c.bio)}</p>`:'')}
+ ${sec('Sertifikatlar',c.certs?.length?`<ul>${c.certs.map(x=>`<li><b>${esc(x.title)}</b> <span>AI ustoz · imtihon ${+x.pct}%</span>${x.at?`<small>${new Date(x.at*1000).toLocaleDateString('uz-UZ')}</small>`:''}</li>`).join('')}</ul>`:'')}
+ ${sec('INCLUSA’da o‘rgangan darslar',c.lessons?.length?`<ul>${c.lessons.map(l=>`<li><b>${esc(l.title)}</b> <span>${esc(l.area)}</span><small>Bo‘limlar: ${esc(l.parts)}${l.quiz?` · Test: ${esc(l.quiz)}`:''}</small></li>`).join('')}</ul>`:'<p class="cv-mute">Hali dars tugatilmagan.</p>')}
+ ${sec('Portfolio',c.projects?.length?`<ul>${c.projects.map(p=>`<li><b>${esc(p.title)}</b>${p.ai?` <span>AI bahosi ${esc(p.ai)}/100</span>`:''}${p.desc?`<small>${esc(p.desc)}</small>`:''}${p.url?`<small>${esc(p.url)}</small>`:''}</li>`).join('')}</ul>`:'')}
+ </div><aside>
+ ${sec('Yo‘nalish',c.dir?`<p>${esc(c.dir)}</p>`:'')}
+ ${sec('Ko‘nikmalar',c.skills?.length?`<p class="cv-tags">${c.skills.map(x=>`<span>${esc(x)}</span>`).join('')}</p>`:'')}
+ ${sec('Tillar',c.langs?.length?`<p>${c.langs.map(esc).join(', ')}</p>`:'')}
+ ${sec('Ish joyida qulaylik',c.acc?.length?`<p>${c.acc.map(esc).join(', ')}</p>`:'')}
+ </aside></div><footer class="cv-foot">INCLUSA onlayn CV · ma’lumotlar platformadagi o‘qish natijalaridan avtomatik tuzildi${c.at?' · '+new Date(c.at*1000).toLocaleDateString('uz-UZ'):''}</footer></article>`}
+// PDF: CV canvas’ga chiziladi (html2canvas) va A4 PDF qilib saqlanadi (jsPDF)
+let pdfLibs=null;
+const loadJs=u=>new Promise((ok,no)=>{const x=document.createElement('script');x.src=u;x.onload=ok;x.onerror=no;document.head.append(x)});
+const pdfReady=()=>pdfLibs||(pdfLibs=Promise.all([loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')]).catch(e=>{pdfLibs=null;throw new Error('PDF kutubxonasi yuklanmadi')}));
+async function cvPdf(c){
+ await pdfReady();
+ const box=document.createElement('div');box.className='cv-print';box.innerHTML=cvHTML(c);document.body.append(box);
+ try{await Promise.all([...box.querySelectorAll('img')].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r})));
+  const cv=await html2canvas(box.firstElementChild,{scale:2,backgroundColor:'#ffffff',useCORS:true});
+  const {jsPDF}=window.jspdf,pdf=new jsPDF({unit:'mm',format:'a4'}),W=210,H=297,h=cv.height*W/cv.width,img=cv.toDataURL('image/jpeg',.92);
+  let y=0;pdf.addImage(img,'JPEG',0,y,W,h);while(h+y>H+1){y-=H;pdf.addPage();pdf.addImage(img,'JPEG',0,y,W,h)}
+  pdf.save(`CV-${(c.name||'nomzod').replace(/[^\wЀ-ӿ ]+/g,'').trim().replace(/\s+/g,'_')}.pdf`)}
+ finally{box.remove()}}
+// CV oynasi (dialog)
+function cvOpen(c,title){let d=$('#cvdlg');if(!d){d=document.createElement('dialog');d.id='cvdlg';d.className='cvdlg';document.body.append(d);
+  d.addEventListener('click',e=>{if(e.target===d)d.close();const b=e.target.closest('[data-cv]');if(!b)return;if(b.dataset.cv==='close')d.close();if(b.dataset.cv==='pdf'){b.disabled=true;b.textContent='Tayyorlanmoqda…';cvPdf(d._cv).then(()=>toast('CV yuklab olindi')).catch(er=>toast(er.message||'PDF xatosi',1)).finally(()=>{b.disabled=false;b.textContent='PDF yuklab olish'})}})}
+ d._cv=c;d.setAttribute('aria-label',title||'CV');
+ d.innerHTML=`<div class="cvdlg-bar"><b>${esc(title||'Onlayn CV')}</b><div class="flex"><button class="btn sm" data-cv="pdf">PDF yuklab olish</button><button class="ib bx" data-cv="close" aria-label="Yopish">✕</button></div></div><div class="cvdlg-body">${cvHTML(c)}</div>`;
+ d.showModal()}
+// mutaxassis: o‘z CV’si
+ACT.mycv=()=>cvOpen({...cvData(),phone:ME?.phone?'***'+ME.phone+' (to‘liq raqam ish beruvchiga yuboriladi)':''},'Mening CV’im');
+// ish beruvchi: nomzod
+ACT.candcv=d=>{const a=APPS.incoming.find(x=>x.id===+d.v);if(a?.cv)cvOpen(a.cv,`${a.user} — CV`)};
+const candBox=a=>{const c=a.cv;if(!c)return '<p class="small muted">Bu ariza eski tizimda yuborilgan — CV yo‘q.</p>';
+ const tel=c.phone?`<a href="tel:${esc(c.phone.replace(/[^\d+]/g,''))}">${esc(c.phone)}</a>`:'',em=c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'';
+ return `<div class="cand"><p class="cand-st"><span><b>${+c.score||0}</b> SkillScore</span><span><b>${c.lessons?.length||0}</b> dars</span><span><b>${c.projects?.length||0}</b> loyiha</span>${c.dir?`<span>${esc(c.dir)}</span>`:''}</p>
+ <p class="small cand-ct">${[tel,em].filter(Boolean).join(' · ')||'Aloqa ko‘rsatilmagan'}</p><button class="btn sec sm" data-act="candcv" data-v="${a.id}">CV ni ko‘rish va yuklab olish</button></div>`};
+// rozilik: aniq nima yuborilishini ko‘rsatib so‘raladi
+function consentAsk(j,cv,go){let d=$('#csdlg');if(!d){d=document.createElement('dialog');d.id='csdlg';d.className='cvdlg csdlg';document.body.append(d)}
+ const items=[['Ism',cv.name],['Telefon raqam',ME?.phone?'***'+ME.phone+' (to‘liq raqam yuboriladi)':'Profilda yo‘q — Profil bo‘limida qo‘shing'],['Email',ME?.email],['Yo‘nalish va ko‘nikmalar',[cv.dir,...cv.skills].filter(Boolean).join(', ')||'—'],['O‘rgangan darslar va test natijalari',`${cv.lessons.length} ta dars`],['Portfolio',`${cv.projects.length} ta loyiha`],['SkillScore',String(cv.score)],['Profil rasmi',cv.avatar?'Bor':'Yo‘q']];
+ d.innerHTML=`<div class="cs"><h2>Ma’lumotlaringizni yuborishga ruxsat berasizmi?</h2>
+ <p class="muted">Ariza bilan birga quyidagilar <b>${esc(j?.emp?.co||j?.co||'ish beruvchi')}</b>ga yuboriladi. Ish beruvchi shular asosida siz bilan bog‘lanadi.</p>
+ <ul class="cs-list">${items.map(([k,v])=>`<li><span>${k}</span><b>${esc(v||'—')}</b></li>`).join('')}</ul>
+ <p class="small cs-safe">${icon('shield')} Parolingiz va boshqa maxfiy ma’lumotlar hech qachon yuborilmaydi.</p>
+ <label class="choice"><input type="checkbox" id="csok" required><span>Roziman: shu ma’lumotlarim ish beruvchiga yuborilsin</span></label>
+ <div class="flex"><button type="button" class="btn sec" data-cs="cv">CV ni ko‘rish</button><button type="button" class="btn" id="csgo" disabled>Ruxsat beraman va yuboraman</button><button type="button" class="btn text" data-cs="no">Bekor qilish</button></div></div>`;
+ d.querySelector('#csok').onchange=e=>{d.querySelector('#csgo').disabled=!e.target.checked};
+ d.querySelector('[data-cs=no]').onclick=()=>d.close('no');
+ d.querySelector('#csgo').onclick=()=>{if(d.querySelector('#csok').checked)d.close('ok')};
+ d.querySelector('[data-cs=cv]').onclick=()=>{d.close('no');cvOpen(cv,'Yuboriladigan CV')};
+ d.onclose=()=>{if(d.returnValue==='ok')go();else toast('Ariza yuborilmadi: rozilik berilmadi')};
+ d.returnValue='';d.showModal()}
+
 })();
 /* bildirishnoma oynasi: tashqariga bosilsa yopiladi */
 document.addEventListener('pointerdown',e=>{if(bell&&!e.target.closest('.bellbox,[data-act=bell]')){bell=false;$('.bellbox')?.remove();$('[data-act=bell]')?.setAttribute('aria-expanded','false')}});
+

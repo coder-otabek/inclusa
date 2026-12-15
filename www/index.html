@@ -291,17 +291,17 @@ main.page{max-width:none;padding:12px 18px 18px}
  .bellbox{right:6px}
 }
 </style>
-<link rel="stylesheet" href="cloud.css?v=28">
+<link rel="stylesheet" href="cloud.css?v=41">
 </head>
 <body>
 <a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Asosiy mazmunga o‘tish</a>
-<div id="app"></div>
+<div id="app" class="boot"></div><style>#app.boot{visibility:hidden}</style><script>setTimeout(()=>document.getElementById("app").classList.remove("boot"),3000)</script>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px">Saytdan foydalanish uchun JavaScript yoqilgan bo‘lishi kerak.</p></noscript>
 <script>
 'use strict';
 const KEY='inclusa-v1';
-const fresh=()=>({user:null,goal:'',interests:[],level:'',prefs:{theme:'dark',size:16,contrast:false,motion:false,tts:false},
+const fresh=()=>({user:null,goal:'',interests:[],dir:'',dirSeen:{},course:{},coach:{},simp:{},level:'',prefs:{theme:'dark',size:16,contrast:false,motion:false,tts:false},
  done:{},quizzes:{},noteBy:{},cur:'typo',history:[],notif:[],video:'',subs:[],projects:[],apps:[],jobs:[],tx:[],budget:0,saving:{name:'',target:0,now:0},mentor:[]});
 let S=fresh();
 function mergeState(o){const f=fresh();if(!o||typeof o!=='object')return f;for(const k in f){const v=o[k];if(v===undefined||v===null)continue;if(Array.isArray(f[k])){if(Array.isArray(v))f[k]=v}else if(f[k]&&typeof f[k]==='object'){if(v&&typeof v==='object'&&!Array.isArray(v))f[k]=k==='prefs'||k==='saving'?{...f[k],...v}:v}else if(typeof v===typeof f[k]||f[k]===null)f[k]=v}for(const k of ['videos','want','lang','format','needs','about','acc','ai','sims','career','match','phone','helper','helperUz','iv','ivh','team','a11y','simArea','skills','langs','pub','headline','bio','avatar'])if(o[k]!==undefined)f[k]=o[k];for(const id in f.quizzes)if(!Array.isArray(f.quizzes[id]))delete f.quizzes[id];if(![16,18,20,22].includes(f.prefs.size))f.prefs.size=16;return f}
@@ -387,7 +387,7 @@ const NAV=[['home','Asosiy','home'],['careers','Kasblar','compass'],['learn','O�
 const who=()=>S.user||'Mehmon';
 const TITLES={home:'Bosh sahifa',start:'Boshlash',employer:'Ish beruvchi',careers:'Kasb tanlash',learn:'O‘rganish',tasks:'Topshiriqlar',portfolio:'Portfolio',jobs:'Ishlar',finance:'Moliya',mentors:'Mentorlar',profile:'Profil'};
 function shell(route,body){
- return `<div class="shell"><aside class="side">${brand()}<nav class="nav" aria-label="Asosiy menyu"><span class="ind" aria-hidden="true"></span>${NAV.map(n=>`<a href="#/${n[0]}" ${route===n[0]?'aria-current="page"':''}>${icon(n[2])}<span>${n[1]}</span></a>`).join('')}</nav><a class="who" href="#/${S.user?'profile':'start'}" aria-label="${S.user?'Profil: '+esc(S.user):'Ro‘yxatdan o‘tish'}"><span class="av" aria-hidden="true">${esc([...who()][0].toUpperCase())}</span><span class="wt"><b>${esc(who())}</b><small>${S.user?level(score()):'Ro‘yxatdan o‘tish'}</small></span></a><a class="emp" href="#/employer">Ish beruvchi rejimi →</a></aside>
+ return `<div class="shell"><aside class="side">${brand()}<nav class="nav" aria-label="Asosiy menyu"><span class="ind" aria-hidden="true"></span>${NAV.map(n=>`<a href="#/${n[0]}" ${route===n[0]?'aria-current="page"':''}>${icon(n[2])}<span>${n[1]}</span></a>`).join('')}</nav><a class="who" href="#/${S.user?'profile':'start'}" aria-label="${S.user?'Profil: '+esc(S.user):'Ro‘yxatdan o‘tish'}"><span class="av" aria-hidden="true">${esc([...who()][0].toUpperCase())}</span><span class="wt"><b>${esc(who())}</b><small>${(window.roleLabel&&roleLabel())||(S.user?level(score()):'Ro‘yxatdan o‘tish')}</small></span></a><a class="emp" href="#/employer">Ish beruvchi rejimi →</a></aside>
  <div class="work"><header class="bartop"><div class="tt"><p class="eyebrow">${esc(who())}</p><h1>${TITLES[route]}</h1></div><button class="ib" data-act="bell" aria-expanded="${bell}" aria-controls="bellbox" aria-label="Bildirishnomalar${S.notif.some(n=>!n.read)?', '+S.notif.filter(n=>!n.read).length+' ta yangi':''}" title="Bildirishnomalar">${icon('bell')}${S.notif.some(n=>!n.read)?`<em>${S.notif.filter(n=>!n.read).length}</em>`:''}</button>${tools()}${bell?`<section class="card bellbox" id="bellbox" tabindex="-1" aria-label="Bildirishnomalar"><div class="flex between"><h2>Bildirishnomalar</h2><button class="ib bx" data-act="bellx" aria-label="Bildirishnomalarni yopish" title="Yopish">✕</button></div>${S.notif.length?`<ul class="list" style="margin-top:12px">${S.notif.map(n=>`<li><p class="small">${esc(n.t)}</p><p class="eyebrow">${esc(n.date)}</p></li>`).join('')}</ul>`:'<p class="empty">Hozircha bildirishnoma yo‘q.</p>'}</section>`:''}</header><main class="page" id="main" tabindex="-1">${layout(route,body)}</main></div></div>`;
 }
 const head=(s,extra='')=>`<div class="flex between sub"><p class="muted">${s}</p>${extra}</div>`;
@@ -457,7 +457,7 @@ function profile(){
  return head('Sozlamalar saqlanib qoladi.')+`<div class="stack"><section class="card"><form data-form="profile" class="form"><div><label for="un">Ism</label><input id="un" name="name" required maxlength="60" value="${esc(S.user)}"></div><div><label for="ug">O‘quv maqsadi</label><input id="ug" name="goal" required maxlength="120" value="${esc(S.goal)}"></div><div><button class="btn">Saqlash</button></div></form></section>
  <section class="card"><h2 style="margin-bottom:16px">Qulaylik</h2><div class="form"><div><label for="fs">Matn o‘lchami</label><select id="fs" data-size>${[[16,'Oddiy'],[18,'Katta'],[20,'Juda katta'],[22,'Eng katta']].map(v=>`<option value="${v[0]}" ${p.size===v[0]?'selected':''}>${v[1]}</option>`).join('')}</select></div><div class="chips">${sw('contrast','Yuqori kontrast')}${sw('motion','Kam harakat')}${sw('tts','Ovozda o‘qish')}</div></div></section>
  <section class="card"><h2 style="margin-bottom:16px">Tugatilgan darslar</h2>${S.history.length?`<ul class="list">${S.history.filter(h=>LESSONS.some(x=>x.id===h.id)).map(h=>`<li class="flex between"><span>${esc(LESSONS.find(x=>x.id===h.id).title)}</span><span class="small muted">${esc(h.date)}</span></li>`).join('')}</ul>`:'<p class="empty">Hali tugatilgan dars yo‘q.</p>'}</section>
- <section class="card"><h2>Maxfiylik</h2><p class="muted small" style="margin:8px 0 16px">Hisob ochsangiz, jarayoningiz INCLUSA serverida saqlanadi va boshqa qurilmada ham ochiladi. Hisobsiz foydalansangiz, faqat shu brauzerda qoladi. AI yordamchiga yozgan savollaringiz javob olish uchun AI xizmatiga (Groq) yuboriladi. Telefon raqamingiz ish beruvchilarga ko‘rsatilmaydi. YouTube videosi ochilsa, YouTube bilan aloqa o‘rnatiladi. Mikrofon ishlatilsa, ovozni brauzeringizning tanish xizmati qayta ishlashi mumkin.</p><div class="flex"><a class="btn sec" href="#/mentors">Mentorlar</a><a class="btn sec" href="#/employer">Ish beruvchi rejimi</a><button class="btn text" data-act="reset" style="color:var(--error)">Barcha ma’lumotni o‘chirish</button></div></section></div>`;
+ <section class="card"><h2>Maxfiylik</h2><p class="muted small" style="margin:8px 0 16px">Hisob ochsangiz, jarayoningiz INCLUSA serverida saqlanadi va boshqa qurilmada ham ochiladi. Hisobsiz foydalansangiz, faqat shu brauzerda qoladi. AI yordamchiga yozgan savollaringiz javob olish uchun AI xizmatiga (Groq) yuboriladi. Telefon raqamingiz ish beruvchilarga ko‘rsatilmaydi. YouTube videosi ochilsa, YouTube bilan aloqa o‘rnatiladi. Mikrofon ishlatilsa, ovozni brauzeringizning tanish xizmati qayta ishlashi mumkin.</p><div class="flex"><a class="btn sec" href="#/employer">Ish beruvchi rejimi</a><button class="btn text" data-act="reset" style="color:var(--error)">Barcha ma’lumotni o‘chirish</button></div></section></div>`;
 }
 
 function employer(){
@@ -619,7 +619,7 @@ const scoreItems=()=>[
  ['Dars testlari',quizScore()*5,`${quizScore()} ta to‘g‘ri javob × 5`],
  ['Amaliy topshiriqlar',S.subs.length*10,`${S.subs.length} ta topshirilgan × 10`],
  ['AI baholagan ishlar',(S.sims||[]).filter(x=>x.review).reduce((a,x)=>a+Math.round(x.review.score/100*25),0),`${(S.sims||[]).filter(x=>x.review).length} ta ish · bahoga qarab 25 gacha`],
- ['Portfolio loyihalari',Math.min(S.projects.filter(p=>safeUrl(p.url)||p.ai).length,5)*10,`havolali yoki baholangan loyihalar × 10 (ko‘pi bilan 5)`]];
+ ['Portfolio loyihalari',Math.min(S.projects.filter(p=>safeUrl(p.url)||p.ai).length,5)*10,`havolali yoki baholangan loyihalar × 10 (ko‘pi bilan 5)`],...(window.courseItems?window.courseItems():[])];
 
 Object.assign(ICON,{
  type:'M5 6V4h14v2M12 4v16M9 20h6',video:'M3 6h12v12H3zM15 10l6-3v10l-6-3',code:'M8 7l-5 5 5 5M16 7l5 5-5 5',pen:'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
@@ -743,6 +743,6 @@ Object.assign(ACT,{
 addEventListener('keydown',e=>{if(e.key==='Escape'&&bell){bell=false;update()}});
 render();
 </script>
-<script src="lens.js?v=1"></script><script src="cloud.js?v=36"></script>
+<script src="cloud.js?v=63"></script>
 </body>
 </html>

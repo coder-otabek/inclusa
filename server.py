@@ -15,7 +15,8 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
+from html import escape as hesc
 
 BASE = Path(__file__).resolve().parent
 WWW = BASE / "www"
@@ -81,6 +82,9 @@ def init_db():
         c.executescript(SCHEMA)
         cols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
         mcols = [r[1] for r in c.execute("PRAGMA table_info(mentor_req)")]
+        acols = [r[1] for r in c.execute("PRAGMA table_info(apps)")]
+        if "cv" not in acols:  # arizachi roziligi bilan ish beruvchiga yuboriladigan ma’lumot (onlayn CV)
+            c.execute("ALTER TABLE apps ADD COLUMN cv TEXT")
         if "reply" not in mcols:
             c.execute("ALTER TABLE mentor_req ADD COLUMN reply TEXT")
             c.execute("ALTER TABLE mentor_req ADD COLUMN replied INTEGER")
@@ -209,19 +213,16 @@ def emp_of(u):
 
 def pub_user(u):
     e = emp_of(u)
-    return {"id": u["id"], "name": u["name"], "role": u["role"], "phone": (u["phone"] or "")[-4:],
-            "email": u["email"] or "", "emp": e.get("status", ""), "kind": e.get("kind", "employer" if e else ""), "admin": is_admin(u)}
+    out = {"id": u["id"], "name": u["name"], "role": u["role"], "phone": (u["phone"] or "")[-4:],
+           "email": u["email"] or "", "emp": e.get("status", ""), "kind": e.get("kind", "employer" if e else ""), "admin": is_admin(u)}
+    if e.get("status") in ("pending", "no"):
+        out["app"] = {k: e.get(k, "") for k in ("co", "about", "phone", "tg", "cemail", "contact", "at")}
+    return out
 
 
 def gate(u):
-    """Ish beruvchi yoki mentor sifatida ro‘yxatdan o‘tganlar admin tasdiqlaguncha kira olmaydi."""
-    e = emp_of(u)
-    if not e.get("signup"):
-        return None
-    if e.get("status") == "pending":
-        return "Hisobingiz admin tasdiqlashini kutmoqda. Tasdiqlangach emailingizga xabar keladi"
-    if e.get("status") == "no":
-        return "Ish beruvchi / mentor arizangiz rad etilgan. Savol bo‘lsa, admin bilan bog‘laning"
+    """Kirishni to‘sish sababi. Tasdiq kutayotgan yoki rad etilgan ish beruvchi / mentor ham kiradi —
+    ularga faqat «Ariza holati» sahifasi ochiladi (frontend ROLE=applicant)."""
     return None
 
 
@@ -234,43 +235,115 @@ def new_session(resp, uid, request):
 
 
 # ---------------- akkaunt ----------------
-def _send_mail(to, subject, text):
+# Xat dizayni: imkoniyati cheklanganlar uchun — katta shrift, yuqori kontrast, bitta asosiy harakat,
+# rasmga bog‘liq emas (rasmlar o‘chiq bo‘lsa ham to‘liq tushunarli), kod raqamlari ekran o‘quvchiga bittalab o‘qiladi.
+def mail_html(title, lines, code=None, button=None, note="", preheader="", links=True):
+    """lines — xabar xatboshilari (oddiy matn); button — (matn, havola)."""
+    p = "".join(f'<p style="margin:0 0 18px;font-size:19px;line-height:1.6;color:#0C1526">{hesc(x)}</p>' for x in lines)
+    if code:
+        spaced = " ".join(code)
+        p += ('<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:6px 0 22px"><tr><td align="center" '
+              'style="background:#EAF1FF;border:3px solid #0B4FD6;border-radius:16px;padding:22px 12px">'
+              '<div style="font-size:16px;font-weight:700;color:#0C1526;margin:0 0 8px">Sizning kodingiz:</div>'
+              f'<div role="text" aria-label="Kod: {spaced}" style="font-family:Consolas,\'Courier New\',monospace;font-size:44px;line-height:1.2;'
+              f'font-weight:700;letter-spacing:10px;color:#0C1526">{code[:3]}&nbsp;{code[3:]}</div></td></tr></table>')
+    if button:
+        p += ('<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 24px"><tr><td style="border-radius:14px;background:#0B4FD6">'
+              f'<a href="{hesc(button[1])}" style="display:inline-block;padding:16px 30px;font-size:19px;font-weight:700;color:#FFFFFF;'
+              f'text-decoration:underline;border-radius:14px">{hesc(button[0])}</a></td></tr></table>'
+              f'<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3A4660">Tugma ishlamasa, bu havolani brauzerga nusxalang:<br>'
+              f'<span style="word-break:break-all;color:#0B4FD6">{hesc(button[1])}</span></p>')
+    if note:
+        p += (f'<p style="margin:8px 0 0;padding:14px 16px;background:#F3F5F9;border-left:5px solid #586174;border-radius:8px;'
+              f'font-size:16px;line-height:1.6;color:#2A3448">{hesc(note)}</p>')
+    site = f'<a href="{hesc(SITE_URL)}" style="color:#0B4FD6">INCLUSA saytini ochish</a> · ' if SITE_URL and links else ""
+    return f"""<!doctype html><html lang="uz" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>{hesc(title)}</title></head>
+<body style="margin:0;padding:0;background:#E9EEF6;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{hesc(preheader or title)}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#E9EEF6"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:560px;background:#FFFFFF;border-radius:20px;border:1px solid #CBD6EA">
+<tr><td style="padding:22px 28px;border-bottom:4px solid #0B4FD6;font-family:Arial,Helvetica,sans-serif">
+<img src="cid:inclusa-logo" width="44" height="44" alt="" style="vertical-align:middle;border-radius:10px;margin-right:10px">
+<span style="font-size:24px;font-weight:800;letter-spacing:3px;color:#0B4FD6;vertical-align:middle">INCLUSA</span>
+<span style="display:block;font-size:14px;color:#3A4660;margin-top:2px">Inklyuziv ish va ta’lim platformasi</span></td></tr>
+<tr><td style="padding:28px;font-family:Arial,Helvetica,sans-serif">
+<h1 style="margin:0 0 18px;font-size:27px;line-height:1.3;color:#0C1526">{hesc(title)}</h1>{p}</td></tr>
+<tr><td style="padding:18px 28px 24px;border-top:1px solid #DCE3EF;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#3A4660">
+{site}Savolingiz bo‘lsa, shu xatga javob yozing.<br>Bu xat avtomatik yuborildi.</td></tr>
+</table></td></tr></table></body></html>"""
+
+
+def mail_text(title, lines, code=None, button=None, note="", links=True):
+    out = [title, ""] + [x + "\n" for x in lines]
+    if code:
+        out += [f"Kod: {code}  ({' '.join(code)})", ""]
+    if button:
+        out += [f"{button[0]}: {button[1]}", ""]
+    if note:
+        out += [note, ""]
+    out += ["—", "INCLUSA — inklyuziv ish va ta’lim platformasi" + (f"\n{SITE_URL}" if SITE_URL and links else "")]
+    return "\n".join(out)
+
+
+def _send_mail(to, subject, text, html=None):
     m = EmailMessage()
     m["From"] = formataddr((SMTP_FROM, SMTP_USER))
     m["To"] = to
     m["Subject"] = subject
+    m["Reply-To"] = SMTP_USER
+    m["Date"] = formatdate(localtime=True)
+    m["Message-ID"] = make_msgid(domain=SMTP_USER.split("@")[-1] or "inclusa.local")
     m.set_content(text)
+    if html:
+        m.add_alternative(html, subtype="html")
+        logo = BASE / "www" / "logo-mark.png"
+        if "cid:inclusa-logo" in html and logo.exists():  # logotip xat ichida (tashqi havola emas — spamga ta’sir qilmaydi)
+            m.get_payload()[1].add_related(logo.read_bytes(), "image", "png", cid="<inclusa-logo>")
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as srv:
         srv.starttls()
         srv.login(SMTP_USER, SMTP_PASS)
         srv.send_message(m)
 
 
-async def send_mail(to, subject, text):
+async def send_mail(to, subject, text, html=None):
     if not (SMTP_HOST and SMTP_USER and SMTP_PASS):
         raise RuntimeError("SMTP sozlanmagan")
-    await asyncio.to_thread(_send_mail, to, subject, text)
+    await asyncio.to_thread(_send_mail, to, subject, text, html)
 
 
-def mail_later(to, subject, text):
+def mail_later(to, subject, text, html=None):
     """Javobni kutdirmaydigan xabar (admin va foydalanuvchiga bildirish)."""
     async def go():
         try:
-            await send_mail(to, subject, text)
+            await send_mail(to, subject, text, html)
         except Exception as e:  # noqa: BLE001
             log.warning("mail %s: %s", to, e)
     if to and SMTP_HOST:
         asyncio.get_running_loop().create_task(go())
 
 
-CODE_TEXT = {"verify": ("INCLUSA: emailni tasdiqlash kodi", "Ro‘yxatdan o‘tishni yakunlash uchun kod: {code}\n\nKod 15 daqiqa amal qiladi. Agar siz so‘ramagan bo‘lsangiz, bu xatni e’tiborsiz qoldiring."),
-             "reset": ("INCLUSA: parolni tiklash kodi", "Parolni tiklash kodi: {code}\n\nKod 15 daqiqa amal qiladi. Agar siz so‘ramagan bo‘lsangiz, parolingiz o‘zgarmaydi.")}
+def mail_pretty(to, subject, title, lines, button=None, note="", later=True):
+    args = (to, subject, mail_text(title, lines, button=button, note=note), mail_html(title, lines, button=button, note=note))
+    return mail_later(*args) if later else send_mail(*args)
+
+
+# kod mavzu qatorida ham — bildirishnomaning o‘zida ko‘rinadi, xatni ochish shart emas
+CODE_MAIL = {"verify": ("{code} — INCLUSA tasdiqlash kodi", "Emailingizni tasdiqlang",
+                        ["Assalomu alaykum! Siz INCLUSA saytida ro‘yxatdan o‘tyapsiz.",
+                         "Quyidagi 6 xonali kodni saytdagi «Tasdiqlash kodi» maydoniga yozing."],
+                        "Kod 15 daqiqa amal qiladi. Agar siz ro‘yxatdan o‘tmagan bo‘lsangiz, bu xatga e’tibor bermang — hech narsa o‘zgarmaydi."),
+             "reset": ("{code} — INCLUSA parolni tiklash kodi", "Parolni tiklash",
+                       ["Assalomu alaykum! Siz INCLUSA hisobingiz parolini tiklashni so‘radingiz.",
+                        "Quyidagi 6 xonali kodni saytga yozing va yangi parol tanlang."],
+                       "Kod 15 daqiqa amal qiladi. Agar parolni siz so‘ramagan bo‘lsangiz, bu xatga e’tibor bermang — parolingiz o‘zgarmaydi.")}
 
 
 async def send_code(email, kind):
     code = f"{secrets.randbelow(1_000_000):06d}"
-    subj, text = CODE_TEXT[kind]
-    await send_mail(email, subj, text.format(code=code))
+    subj, title, lines, note = CODE_MAIL[kind]
+    await send_mail(email, subj.format(code=code), mail_text(title, lines, code=code, note=note, links=False),
+                    mail_html(title, lines, code=code, note=note, preheader=f"Kodingiz: {code}", links=False))
     with db() as c:
         c.execute("INSERT OR REPLACE INTO codes(email,kind,hash,expires,tries) VALUES(?,?,?,?,0)",
                   (email, kind, hashlib.sha256(code.encode()).hexdigest(), now() + 900))
@@ -282,7 +355,7 @@ def take_code(email, kind, code):
         if not r or r["expires"] < now() or r["tries"] >= 5:
             return "Kod eskirgan. Yangi kod so‘rang"
         c.execute("UPDATE codes SET tries=tries+1 WHERE email=? AND kind=?", (email, kind))
-        if not hmac.compare_digest(r["hash"], hashlib.sha256(str(code or "").strip().encode()).hexdigest()):
+        if not hmac.compare_digest(r["hash"], hashlib.sha256(re.sub(r"\D", "", str(code or "")).encode()).hexdigest()):
             return "Kod noto‘g‘ri"
         c.execute("DELETE FROM codes WHERE email=? AND kind=?", (email, kind))
     return None
@@ -293,27 +366,40 @@ def norm_email(v):
     return v if EMAIL_RE.match(v) else ""
 
 
-def signup_emp(b):
+def emp_contacts(b, email=""):
+    """Admin bog‘lanishi uchun aloqa — bitta maydonda (telefon, Telegram, email — qaysi biri qulay bo‘lsa)."""
+    contact = s(b.get("contact"), 300)
+    if len(re.sub(r"\W", "", contact)) < 5:
+        return None, "Aloqa uchun telefon raqam, Telegram yoki email yozing"
+    return {"contact": contact, "cemail": email}, None
+
+
+def signup_emp(b, email=""):
     """Ro‘yxatdan o‘tishdagi ish beruvchi / mentor ma’lumoti; mutaxassis uchun None."""
     kind = b.get("kind")
     if kind not in ("employer", "mentor"):
         return None, None
-    co, about, contact = s(b.get("co"), 80), s(b.get("about"), 600), s(b.get("contact"), 120)
+    co, about = s(b.get("co"), 80), s(b.get("about"), 600)
     if kind == "mentor":
         co = co or "Mentor"
     if not co or not about:
         return None, ("Kompaniya nomi va faoliyatini yozing" if kind == "employer" else "Tajribangiz haqida yozing")
-    return {"kind": kind, "status": "pending", "co": co, "about": about, "contact": contact, "at": now(), "signup": True}, None
+    ct, bad = emp_contacts(b, email)
+    if bad:
+        return None, bad
+    return {"kind": kind, "status": "pending", "co": co, "about": about, **ct, "at": now(), "signup": True}, None
 
 
 def tell_admins(u):
     e = emp_of(u)
     who = "Ish beruvchi" if e.get("kind") == "employer" else "Mentor"
-    text = (f"Yangi ariza: {who}\n\nIsm: {u['name']}\nEmail: {u['email'] or '-'}\nKompaniya: {e.get('co', '')}\n"
-            f"Faoliyat: {e.get('about', '')}\nAloqa: {e.get('contact', '') or '-'}\n\n"
-            f"Tasdiqlash uchun admin paneldagi «Arizalar» bo‘limini oching{': ' + SITE_URL + '/#/adminroles' if SITE_URL else ''}.")
+    lines = [f"{who} sifatida yangi ariza keldi.", f"Ism: {u['name']}", f"Email: {u['email'] or '-'}",
+             f"Kompaniya: {e.get('co', '')}", f"Faoliyat: {e.get('about', '')}",
+             f"Aloqa: {e.get('contact', '') or '-'}", f"Hisob emaili: {u['email'] or '-'}"]
+    btn = ("Arizani ko‘rish", SITE_URL + "/#/adminroles") if SITE_URL else None
     for a in ADMIN_EMAILS:
-        mail_later(a, f"INCLUSA: yangi {who.lower()} arizasi — {u['name']}", text)
+        mail_pretty(a, f"INCLUSA: yangi {who.lower()} arizasi — {u['name']}", "Yangi ariza", lines, button=btn,
+                    note="Ariza beruvchi bilan bog‘lanib, kerakli hujjatlarni oling, so‘ng admin paneldagi «Arizalar» bo‘limida tasdiqlang yoki rad eting.")
 
 
 def session_reply(request, u, extra=None):
@@ -328,10 +414,9 @@ def after_verify(request, u, state=None):
         save_state(u["id"], state)
     if emp_of(u).get("signup") and emp_of(u).get("status") == "pending":
         tell_admins(u)
-        return web.json_response({"pending": True, "kind": emp_of(u).get("kind")})
     if gate(u):
         return err(gate(u), 403)
-    return session_reply(request, u)
+    return session_reply(request, u, {"new": True})
 
 
 async def register(request):
@@ -345,13 +430,15 @@ async def register(request):
         return err("Ismingizni kiriting")
     if len(pw) < 6:
         return err("Parol kamida 6 belgidan iborat bo‘lsin")
-    e, bad = signup_emp(b)
+    e, bad = signup_emp(b, email)
     if bad:
         return err(bad)
     with db() as c:
         old = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
     if old and old["email_ok"]:
-        return err("Bu email ro‘yxatdan o‘tgan. «Kirish»ni tanlang")
+        if old["google"] and not old["pw"]:
+            return err("Bu email Google orqali ro‘yxatdan o‘tgan — pastdagi Google tugmasi bilan kiring", 409)
+        return err("Bu email ro‘yxatdan o‘tgan. «Kirish» oynasida parolingiz bilan kiring", 409)
     try:
         await send_code(email, "verify")
     except Exception as ex:  # noqa: BLE001
@@ -445,6 +532,8 @@ async def login(request):
         else:
             u = None
     if not u or (phone not in TEST_PHONES and not check_pw(str(b.get("password") or ""), u["pw"])):
+        if u and u["google"] and not u["pw"]:  # parolsiz (faqat Google) hisob
+            return err("Bu hisob Google orqali ochilgan: Google tugmasi bilan kiring yoki «Parolni unutdingizmi?» orqali parol o‘rnating", 401)
         return err("Login yoki parol noto‘g‘ri", 401)
     if email and not u["email_ok"]:
         try:
@@ -487,7 +576,7 @@ async def google_login(request):
             return err(gate(u), 403)
         return session_reply(request, u)
     # yangi hisob: ro‘yxatdan o‘tish sahifasida tanlangan rol bilan
-    e, bad = signup_emp(b)
+    e, bad = signup_emp(b, email)
     if bad:
         return err(bad)
     name = s(info.get("name"), 60) or email.split("@")[0]
@@ -591,11 +680,21 @@ async def track(request):
 JOB_FIELDS = {"co": 80, "title": 120, "type": 20, "skill": 40, "pay": 60, "fmt": 60, "acc": 300, "desc": 1200}
 
 
+def job_title(d):
+    """Sarlavha bo‘sh yoki ma’nosiz («.») bo‘lsa — ko‘nikmadan nom."""
+    t = str(d.get("title") or "")
+    return t if len(re.sub(r"[\W_]", "", t)) >= 3 else f"{d.get('skill') or 'Ish'} bo‘yicha ish"
+
+
 def job_out(r, extra=None):
     d = json.loads(r["data"])
+    d["title"] = job_title(d)
     d.update(id="e" + str(r["id"]), owner=r["user_id"], created=r["created"], real=True)
     if "owner_name" in r.keys():
         d.update(ownerName=r["owner_name"] or "")
+    if "owner_emp" in r.keys():
+        e = emp_of({"emp": r["owner_emp"]})
+        d.update(emp={"co": e.get("co", ""), "about": e.get("about", ""), "ok": e.get("status") == "ok"})
     if extra:
         d.update(extra)
     return d
@@ -603,7 +702,7 @@ def job_out(r, extra=None):
 
 async def list_jobs(request):
     with db() as c:
-        rows = c.execute("SELECT j.*, u.name AS owner_name, u.role AS owner_role, u.phone AS owner_phone, u.email AS owner_email, u.email_ok AS owner_email_ok, u.id AS uid "
+        rows = c.execute("SELECT j.*, u.name AS owner_name, u.role AS owner_role, u.phone AS owner_phone, u.email AS owner_email, u.email_ok AS owner_email_ok, u.emp AS owner_emp, u.id AS uid "
                          "FROM jobs j JOIN users u ON u.id=j.user_id WHERE j.active=1 ORDER BY j.id DESC LIMIT 200").fetchall()
     # faqat tasdiqlangan ish beruvchi (yoki admin) e’lonlari ko‘rinadi
     rows = [r for r in rows if r["owner_role"] == "employer" or is_admin({"id": r["uid"], "phone": r["owner_phone"], "email": r["owner_email"], "email_ok": r["owner_email_ok"]})]
@@ -621,6 +720,8 @@ async def make_job(request):
     d = {k: s(b.get(k), n) for k, n in JOB_FIELDS.items()}
     if not d["co"] or not d["title"] or not d["pay"]:
         return err("Kompaniya, lavozim va to‘lovni kiriting")
+    if len(re.sub(r"[\W_]", "", d["title"])) < 3:
+        return err("Lavozim nomini aniq yozing (masalan, «SMM mutaxassisi»)")
     if d["type"] not in ("Frilans", "Doimiy ish"):
         d["type"] = "Frilans"
     d["safe"] = bool(b.get("safe"))
@@ -659,13 +760,39 @@ STATUSES = ["Yuborildi", "Ko‘rib chiqilmoqda", "Saralandi", "Suhbat", "Qabul q
 DEAL = ["Kelishildi", "To‘lov band qilindi", "Ish topshirildi", "Qabul qilindi va to‘landi", "Nizo ochildi"]
 
 
-def app_out(r, c):
+def app_out(r, c, owner=False):
     j = c.execute("SELECT * FROM jobs WHERE id=?", (r["job_id"],)).fetchone()
     u = c.execute("SELECT name FROM users WHERE id=?", (r["user_id"],)).fetchone()
-    return {"id": r["id"], "job": "e" + str(r["job_id"]), "jobTitle": json.loads(j["data"])["title"] if j else "",
-            "user": u["name"] if u else "", "status": r["status"], "projects": json.loads(r["projects"] or "[]"),
-            "note": r["note"] or "", "date": time.strftime("%Y-%m-%d", time.localtime(r["created"])),
-            "deal": json.loads(r["deal"]) if r["deal"] else None}
+    out = {"id": r["id"], "job": "e" + str(r["job_id"]), "jobTitle": job_title(json.loads(j["data"])) if j else "",
+           "user": u["name"] if u else "", "status": r["status"], "projects": json.loads(r["projects"] or "[]"),
+           "note": r["note"] or "", "date": time.strftime("%Y-%m-%d", time.localtime(r["created"])),
+           "deal": json.loads(r["deal"]) if r["deal"] else None}
+    if owner and "cv" in r.keys() and r["cv"]:
+        try:
+            out["cv"] = json.loads(r["cv"])
+        except ValueError:
+            pass
+    return out
+
+
+def clean_cv(v, u):
+    """Arizachi rozilik bergan ma’lumot: aloqa serverdagi hisobdan olinadi (parol hech qachon yuborilmaydi)."""
+    v = v if isinstance(v, dict) else {}
+    t = lambda x, n: s(x, n) if isinstance(x, str) else ""
+    lst = lambda x, n, m: [t(i, m) for i in (x if isinstance(x, list) else []) if isinstance(i, str)][:n]
+    ava = v.get("avatar") if isinstance(v.get("avatar"), str) and v["avatar"].startswith("data:image/") and len(v["avatar"]) < 400_000 else ""
+    lessons = [{"title": t(x.get("title"), 120), "area": t(x.get("area"), 40), "parts": t(x.get("parts"), 20), "quiz": t(x.get("quiz"), 20)}
+               for x in (v.get("lessons") or [])[:40] if isinstance(x, dict)]
+    projects = [{"title": t(x.get("title"), 80), "desc": t(x.get("desc"), 300), "url": t(x.get("url"), 300) if str(x.get("url", "")).startswith(("http://", "https://")) else "",
+                 "ai": t(str(x.get("ai", "")), 10)} for x in (v.get("projects") or [])[:8] if isinstance(x, dict)]
+    return {"name": u["name"], "email": u["email"] or "", "phone": ("+" + u["phone"]) if u["phone"] else "",
+            "tel2": t(v.get("tel2"), 40), "headline": t(v.get("headline"), 120), "bio": t(v.get("bio"), 800), "dir": t(v.get("dir"), 40),
+            "level": t(v.get("level"), 30), "score": max(0, min(10000, int(v.get("score") or 0))) if str(v.get("score") or 0).isdigit() else 0,
+            "skills": lst(v.get("skills"), 15, 40), "langs": lst(v.get("langs"), 8, 40), "acc": lst(v.get("acc"), 8, 80),
+            "lessons": lessons, "projects": projects, "avatar": ava, "at": now(),
+            "certs": [{"title": t(x.get("title"), 120), "pct": max(0, min(100, int(x.get("pct") or 0))) if str(x.get("pct") or 0).isdigit() else 0,
+                       "at": int(x.get("at") or 0) if str(x.get("at") or 0).isdigit() else 0}
+                      for x in (v.get("certs") or [])[:10] if isinstance(x, dict) and x.get("title")]}
 
 
 @need_user
@@ -676,6 +803,9 @@ async def apply_job(request):
     projects = [p for p in b.get("projects") or [] if isinstance(p, dict)][:5]
     projects = [{"title": s(p.get("title"), 80), "url": s(p.get("url"), 300) if str(p.get("url", "")).startswith(("http://", "https://")) else "",
                  "desc": s(p.get("desc"), 200)} for p in projects]
+    if b.get("consent") is not True:
+        return err("Ariza uchun shaxsiy ma’lumotlarni ish beruvchiga yuborishga rozilik bering")
+    cv = json.dumps(clean_cv(b.get("cv"), u), ensure_ascii=False)
     with db() as c:
         j = c.execute("SELECT * FROM jobs WHERE id=? AND active=1", (jid,)).fetchone()
         if not j:
@@ -683,8 +813,8 @@ async def apply_job(request):
         if j["user_id"] == u["id"]:
             return err("O‘z eʼloningizga ariza berib bo‘lmaydi")
         try:
-            aid = c.execute("INSERT INTO apps(job_id,user_id,status,projects,note,created,updated) VALUES(?,?,?,?,?,?,?)",
-                            (jid, u["id"], "Yuborildi", json.dumps(projects, ensure_ascii=False), s(b.get("note"), 600), now(), now())).lastrowid
+            aid = c.execute("INSERT INTO apps(job_id,user_id,status,projects,note,created,updated,cv) VALUES(?,?,?,?,?,?,?,?)",
+                            (jid, u["id"], "Yuborildi", json.dumps(projects, ensure_ascii=False), s(b.get("note"), 600), now(), now(), cv)).lastrowid
         except sqlite3.IntegrityError:
             return err("Bu eʼlonga ariza yuborgansiz")
         r = c.execute("SELECT * FROM apps WHERE id=?", (aid,)).fetchone()
@@ -698,7 +828,7 @@ async def my_apps(request):
     uid = request["user"]["id"]
     with db() as c:
         mine = [app_out(r, c) for r in c.execute("SELECT * FROM apps WHERE user_id=? ORDER BY id DESC", (uid,))]
-        incoming = [app_out(r, c) for r in c.execute(
+        incoming = [app_out(r, c, owner=True) for r in c.execute(
             "SELECT a.* FROM apps a JOIN jobs j ON j.id=a.job_id WHERE j.user_id=? ORDER BY a.id DESC", (uid,))]
         jobs = [job_out(r) for r in c.execute("SELECT * FROM jobs WHERE user_id=? ORDER BY id DESC", (uid,))]
     return web.json_response({"mine": mine, "incoming": incoming, "jobs": jobs})
@@ -743,7 +873,7 @@ async def patch_app(request):
             c.execute("UPDATE apps SET deal=?, updated=? WHERE id=?", (json.dumps(deal, ensure_ascii=False), now(), aid))
             if dl == "Qabul qilindi va to‘landi":
                 event(r["user_id"], "paid", c)
-        out = app_out(c.execute("SELECT * FROM apps WHERE id=?", (aid,)).fetchone(), c)
+        out = app_out(c.execute("SELECT * FROM apps WHERE id=?", (aid,)).fetchone(), c, owner=uid == r["owner"])
     return web.json_response({"app": out})
 
 
@@ -753,17 +883,22 @@ async def employer_apply(request):
     u = request["user"]
     b = await request.json()
     kind = "mentor" if b.get("kind") == "mentor" else "employer"
-    co, about, contact = s(b.get("co"), 80), s(b.get("about"), 600), s(b.get("contact"), 120)
+    co, about = s(b.get("co"), 80), s(b.get("about"), 600)
     if kind == "mentor":
         co = co or "Mentor"
     if not co or not about:
         return err("Kompaniya nomi va faoliyatini yozing" if kind == "employer" else "Tajribangiz haqida yozing")
     if u["role"] == kind:
         return err("Hisobingiz allaqachon tasdiqlangan")
-    e = {"kind": kind, "status": "pending", "co": co, "about": about, "contact": contact, "at": now()}
+    ct, bad = emp_contacts(b, u["email"] or "")
+    if bad:
+        return err(bad)
+    e = {"kind": kind, "status": "pending", "co": co, "about": about, **ct, "at": now(), "signup": emp_of(u).get("signup", False)}
     with db() as c:
         c.execute("UPDATE users SET emp=? WHERE id=?", (json.dumps(e, ensure_ascii=False), u["id"]))
-    return web.json_response({"emp": "pending", "kind": kind})
+        r = c.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+    tell_admins(r)
+    return web.json_response({"emp": "pending", "kind": kind, "user": pub_user(r)})
 
 
 def need_admin(fn):
@@ -794,12 +929,14 @@ async def admin_employers(request):
         who = "mentor" if e.get("kind") == "mentor" else "ish beruvchi"
         if r["email"] and r["email_ok"]:
             if b.get("ok"):
-                mail_later(r["email"], "INCLUSA: hisobingiz tasdiqlandi",
-                           f"Assalomu alaykum, {r['name']}!\n\nINCLUSA admini {who} hisobingizni tasdiqladi. Endi tizimga kirishingiz mumkin"
-                           f"{': ' + SITE_URL + '/#/login' if SITE_URL else '.'}")
+                mail_pretty(r["email"], "INCLUSA: hisobingiz tasdiqlandi", "Hisobingiz tasdiqlandi",
+                            [f"Assalomu alaykum, {r['name']}!", f"INCLUSA admini {who} hisobingizni tasdiqladi. Endi saytga kirishingiz mumkin."],
+                            button=("Saytga kirish", SITE_URL + "/#/login") if SITE_URL else None)
             else:
-                mail_later(r["email"], "INCLUSA: arizangiz bo‘yicha qaror",
-                           f"Assalomu alaykum, {r['name']}!\n\nAfsuski, {who} arizangiz hozircha tasdiqlanmadi. Savollar bo‘lsa, shu xatga javob yozing.")
+                mail_pretty(r["email"], "INCLUSA: arizangiz bo‘yicha qaror", "Arizangiz bo‘yicha qaror",
+                            [f"Assalomu alaykum, {r['name']}!", f"Afsuski, {who} arizangiz hozircha tasdiqlanmadi.",
+                             "Mutaxassis sifatida saytdan foydalanishda davom etishingiz mumkin."],
+                            note="Savolingiz bo‘lsa yoki qaror xato deb o‘ylasangiz, shu xatga javob yozing.")
     with db() as c:
         rows = c.execute("SELECT id, name, emp, email FROM users WHERE emp IS NOT NULL AND emp != ''").fetchall()
     out = []
@@ -807,7 +944,7 @@ async def admin_employers(request):
         e = emp_of(r)
         if e.get("co"):
             out.append({"id": r["id"], "name": r["name"], "kind": e.get("kind", "employer"), "email": r["email"] or "",
-                        **{k: e.get(k, "") for k in ("status", "co", "about", "contact", "at")}})
+                        **{k: e.get(k, "") for k in ("status", "co", "about", "contact", "phone", "tg", "cemail", "at")}})
     out.sort(key=lambda x: (x["status"] != "pending", -(x["at"] or 0)))
     return web.json_response({"items": out})
 
@@ -915,7 +1052,9 @@ async def videos(request):
         data = json.loads((BASE / "data" / "videos.json").read_text())
     except (OSError, ValueError):
         data = {}
-    return web.json_response({k: v for k, v in data.items() if re.fullmatch(r"[\w-]{11}", str(v.get("id", "")))})
+    ok = lambda d: {k: v for k, v in d.items() if isinstance(v, dict) and re.fullmatch(r"[\w-]{11}", str(v.get("id", "")))}
+    # darslar videolari + yo‘nalish bo‘yicha demo videolar (matnli darsi hali yo‘q yo‘nalishlar uchun)
+    return web.json_response({**ok(data), "_areas": ok(data.get("areas") or {})})
 
 
 async def impact(request):
@@ -969,7 +1108,7 @@ def uz_fix(v):
     return v
 
 
-async def llm_json(app, system, user, lang="uz", max_tokens=1500, temperature=0.4):
+async def llm_json(app, system, user, lang="uz", max_tokens=1500, temperature=0.4, fallback=True):
     if not GROQ_KEY:
         raise AIError("AI kaliti sozlanmagan")
     system += LANGS.get(lang, UZ_RULE)
@@ -994,7 +1133,30 @@ async def llm_json(app, system, user, lang="uz", max_tokens=1500, temperature=0.
         except (aiohttp.ClientError, asyncio.TimeoutError, json.JSONDecodeError, KeyError) as e:
             log.warning("LLM xato (%s): %s", attempt, e)
             await asyncio.sleep(1)
+    # kurs darslari doimiy saqlanadi — ularni faqat asosiy (kuchli) model yozadi; zaxira faqat suhbat uchun
+    res = await ollama_json(app, system, user, max_tokens, temperature) if fallback else None
+    if res is not None:
+        return uz_fix(res) if lang == "uz" else res
     raise AIError("AI hozir band. Birozdan keyin qayta urining")
+
+
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:8b")
+
+
+async def ollama_json(app, system, user, max_tokens=1500, temperature=0.4):
+    """Zaxira: serverdagi lokal model (Groq band yoki ishlamasa)."""
+    try:
+        async with app["http"].post(f"{OLLAMA_URL}/api/chat", json={
+                "model": OLLAMA_MODEL, "stream": False, "format": "json", "think": False, "keep_alive": 0,
+                "options": {"temperature": temperature, "num_predict": max_tokens},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
+                timeout=aiohttp.ClientTimeout(total=240)) as r:
+            data = await r.json(content_type=None)
+            return json.loads(data["message"]["content"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Ollama zaxira xato: %s", e)
+        return None
 
 
 def ai_handler(kind, per_min=12):
@@ -1447,6 +1609,356 @@ async def on_stop(app):
     await app["http"].close()
 
 
+
+# ================= AI USTOZ: yo‘nalish bo‘yicha to‘liq kurs (mentor o‘rniga) =================
+# Kurs bir marta tuziladi va data/courses da saqlanadi — hamma o‘quvchi bir xil, sifatli darsni tez oladi.
+# Serverdagi AI’lar: Groq (asosiy matn), Ollama (zaxira), imggen (dars rasmi), edge-tts (o‘zbekcha ovoz), ASR/Whisper (ovozli savol).
+COURSE_DIR = BASE / "data" / "courses"
+COURSE_DIR.mkdir(parents=True, exist_ok=True)
+AREAS = ["Grafik dizayn", "Video montaj", "SMM", "Kopiraytlik", "Dasturlash", "Veb-ishlab chiqish",
+         "Ma’lumotlar tahlili", "3D dizayn", "AI vositalari", "Raqamli marketing"]
+N_LESSONS = 6
+_course_locks = {}
+TEACHER = ("Sen INCLUSA platformasining AI ustozisan — tajribali amaliyotchi va metodist. Imkoniyati cheklangan insonlarni "
+           "noldan ish topa oladigan darajaga olib chiqasan. Qoidalar: faqat to‘g‘ri, tekshirilgan, amaliy bilim; "
+           "sodda o‘zbek tilida (lotin), qisqa gaplar, har bir atamani tushuntir; O‘zbekiston bozoridan real misollar "
+           "— lekin haqiqiy kompaniya, brend yoki shaxs nomini va aniq foiz, yil, statistika raqamlarini HECH QACHON o‘ylab topma; "
+           "misollar umumiy bo‘lsin («bir oilaviy kafe», «kichik do‘kon»); masofadan ishlashga va ekran o‘quvchi, klaviatura, subtitr kabi "
+           "qulayliklarga mos usullarni ko‘rsat; bepul yoki arzon vositalarni tavsiya qil. ")
+
+
+def area_ok(a):
+    a = str(a or "")
+    return a if a in AREAS else ""
+
+
+def ckey(area):
+    return hashlib.sha1(area.encode()).hexdigest()[:12]
+
+
+async def cached(path, make):
+    if path.exists():
+        return json.loads(path.read_text())
+    lock = _course_locks.setdefault(str(path), asyncio.Lock())
+    async with lock:
+        if path.exists():
+            return json.loads(path.read_text())
+        data = await make()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False))
+        tmp.replace(path)
+        return data
+
+
+def quiz_ok(qs, n):
+    out = []
+    for q in qs if isinstance(qs, list) else []:
+        if not isinstance(q, dict):
+            continue
+        o = [s(x, 200) for x in (q.get("o") or []) if isinstance(x, str) and x.strip()][:4]
+        try:
+            a = int(q.get("a"))
+        except (TypeError, ValueError):
+            continue
+        if len(o) >= 3 and 0 <= a < len(o) and s(q.get("q"), 300):
+            out.append({"q": s(q.get("q"), 300), "o": o, "a": a, "why": s(q.get("why"), 400)})
+    if len(out) < n:
+        raise AIError("Test savollari to‘liq chiqmadi, qayta urining")
+    return out[:n]
+
+
+async def make_plan(app, area):
+    sys_ = TEACHER + ('Yo‘nalish bo‘yicha noldan boshlovchi uchun {n} ta darsdan iborat to‘liq kurs rejasini tuz. Darslar ketma-ket: '
+                      'asoslar → vositalar → amaliy ko‘nikmalar → portfolio ishi → mijoz yoki ish beruvchi bilan ishlash. '
+                      'JSON: {{"title": "kurs nomi", "intro": "2 gapda kurs nima beradi", "outcome": "kurs oxirida nima qila oladi", '
+                      '"lessons": [{{"title": "dars nomi", "goal": "1 gapda dars maqsadi"}}]}}').format(n=N_LESSONS)
+    r = await llm_json(app, sys_, f"Yo‘nalish: {area}", "uz", 1500, 0.3, fallback=False)
+    les = [{"title": s(x.get("title"), 100), "goal": s(x.get("goal"), 240)} for x in (r.get("lessons") or []) if isinstance(x, dict) and x.get("title")]
+    if len(les) < N_LESSONS:
+        raise AIError("Kurs rejasi to‘liq chiqmadi, qayta urining")
+    return {"area": area, "title": s(r.get("title"), 120) or f"{area}: boshlang‘ich kurs", "intro": s(r.get("intro"), 500),
+            "outcome": s(r.get("outcome"), 400), "lessons": les[:N_LESSONS], "at": now()}
+
+
+async def make_lesson(app, area, plan, i):
+    L = plan["lessons"][i]
+    prev = "; ".join(x["title"] for x in plan["lessons"][:i]) or "yo‘q (birinchi dars)"
+    sys_ = TEACHER + ('To‘liq darsni yoz. 4-5 bo‘lim: har birida aniq tushuntirish (4-7 gap), hayotiy misol va 1 gapli asosiy fikr. '
+                      'Keyin 5-8 ta atama lug‘ati, bitta amaliy topshiriq (qadamlar va baholash mezonlari bilan, kompyuter yoki '
+                      'telefonda bajarsa bo‘ladigan) va 5 ta test savoli (4 variant, bitta to‘g‘ri, nega to‘g‘riligi izohi). '
+                      'Test faqat dars matnidan bo‘lsin, to‘g‘ri javob o‘rni har xil bo‘lsin. JSON: {"title": "", "intro": "", '
+                      '"sections": [{"t": "sarlavha", "x": "tushuntirish", "ex": "misol", "key": "asosiy fikr"}], '
+                      '"terms": [{"w": "atama", "m": "ma’nosi"}], "task": {"title": "", "brief": "nima qilish kerak", '
+                      '"steps": ["qadam"], "criteria": ["mezon"]}, "quiz": [{"q": "", "o": ["", "", "", ""], "a": 0, "why": ""}], '
+                      '"image": "darsga mos rasm uchun inglizcha qisqa tavsif (matnsiz illyustratsiya)"}')
+    usr = f"Kurs: {plan['title']} ({area})\nOldingi darslar: {prev}\n{i + 1}-dars: {L['title']}\nMaqsad: {L['goal']}"
+    r = await llm_json(app, sys_, usr, "uz", 6000, 0.3, fallback=False)
+    secs = [{"t": s(x.get("t"), 120), "x": s(x.get("x"), 2500), "ex": s(x.get("ex"), 800), "key": s(x.get("key"), 240)}
+            for x in (r.get("sections") or []) if isinstance(x, dict) and x.get("t") and x.get("x")]
+    if len(secs) < 3:
+        raise AIError("Dars to‘liq chiqmadi, qayta urining")
+    r = await review_lesson(app, area, L["title"], r)
+    secs = [{"t": s(x.get("t"), 120), "x": s(x.get("x"), 2500), "ex": s(x.get("ex"), 800), "key": s(x.get("key"), 240)}
+            for x in (r.get("sections") or []) if isinstance(x, dict) and x.get("t") and x.get("x")] or secs
+    t = r.get("task") if isinstance(r.get("task"), dict) else {}
+    return {"area": area, "i": i, "title": s(r.get("title"), 120) or L["title"], "goal": L["goal"], "intro": s(r.get("intro"), 800),
+            "sections": secs[:6],
+            "terms": [{"w": s(x.get("w"), 60), "m": s(x.get("m"), 300)} for x in (r.get("terms") or []) if isinstance(x, dict) and x.get("w")][:10],
+            "task": {"title": s(t.get("title"), 160), "brief": s(t.get("brief"), 900), "steps": [s(x, 300) for x in (t.get("steps") or [])[:8]],
+                     "criteria": [s(x, 200) for x in (t.get("criteria") or [])[:6]]},
+            "quiz": quiz_ok(r.get("quiz"), 5), "image": s(r.get("image"), 300), "at": now(), "reviewed": bool(r.get("_ok"))}
+
+
+REVIEWER = ("Sen qattiq muharrir va soha eksperti — darsni nashrdan oldin tekshirasan. Tekshir va tuzat: 1) faktik xatolar; "
+            "2) o‘ylab topilgan kompaniya/brend/shaxs nomlari, foiz, yil, statistika — ularni umumiy misolga almashtir; "
+            "3) test: to‘g‘ri javob indeksi (a) haqiqatan to‘g‘ri variantga mos bo‘lsin, faqat bitta to‘g‘ri variant, savol dars matnidan; "
+            "4) tushunarsiz yoki juda murakkab gaplarni soddalashtir (o‘zbek lotin); 5) eskirgan yoki xavfli maslahat. "
+            "Mazmunni qisqartirma. Xuddi shu JSON tuzilmada to‘liq tuzatilgan darsni qaytar.")
+
+
+async def review_lesson(app, area, title, lesson):
+    """Ikkinchi AI: tayyor darsni faktik xato va o‘ylab topilgan ma’lumotdan tozalaydi. Xato bo‘lsa — asl dars qoladi
+    va «reviewed» belgisi qo‘yilmaydi (keyin fonda qayta tekshiriladi)."""
+    try:
+        r = await llm_json(app, REVIEWER, f"Yo‘nalish: {area}\nDars: {title}\nDars JSON:\n" + json.dumps(lesson, ensure_ascii=False), "uz", 7000, 0.1, fallback=False)
+        quiz_ok(r.get("quiz"), 5)
+        if len([x for x in (r.get("sections") or []) if isinstance(x, dict) and x.get("x")]) >= 3:
+            r["_ok"] = True
+            return r
+    except AIError as e:
+        log.warning("dars tekshiruvi: %s", e)
+    return lesson
+
+
+async def make_exam(app, area, plan):
+    sys_ = TEACHER + ('Butun kurs bo‘yicha yakuniy imtihon tuz: 10 ta savol, har darsdan kamida bittadan, amaliy vaziyatli savollar ko‘proq. '
+                      '4 variant, bitta to‘g‘ri, izoh bilan; to‘g‘ri javob o‘rni har xil bo‘lsin. JSON: {"quiz": [{"q": "", "o": ["", "", "", ""], "a": 0, "why": ""}]}')
+    usr = f"Kurs: {plan['title']} ({area})\nDarslar: " + "; ".join(f"{k + 1}) {x['title']} — {x['goal']}" for k, x in enumerate(plan["lessons"]))
+    r = await llm_json(app, sys_, usr, "uz", 4000, 0.3, fallback=False)
+    return {"area": area, "quiz": quiz_ok(r.get("quiz"), 10), "at": now()}
+
+
+async def get_plan(app, area):
+    return await cached(COURSE_DIR / f"{ckey(area)}.plan.json", lambda: make_plan(app, area))
+
+
+_rechecking = set()
+
+
+async def recheck_lesson(app, area, i, path):
+    """Tekshiruvdan o‘tmay qolgan darsni fonda qayta tekshirish (dars ishlayveradi, keyin tuzatilgan versiya almashadi)."""
+    try:
+        L = json.loads(path.read_text())
+        r = await review_lesson(app, area, L["title"], {k: L[k] for k in ("title", "intro", "sections", "terms", "task", "quiz", "image") if k in L})
+        if r.get("_ok"):
+            secs = [{"t": s(x.get("t"), 120), "x": s(x.get("x"), 2500), "ex": s(x.get("ex"), 800), "key": s(x.get("key"), 240)}
+                    for x in (r.get("sections") or []) if isinstance(x, dict) and x.get("t") and x.get("x")]
+            t = r.get("task") if isinstance(r.get("task"), dict) else {}
+            L.update(sections=secs[:6] or L["sections"], intro=s(r.get("intro"), 800) or L["intro"], quiz=quiz_ok(r.get("quiz"), 5), reviewed=True,
+                     terms=[{"w": s(x.get("w"), 60), "m": s(x.get("m"), 300)} for x in (r.get("terms") or []) if isinstance(x, dict) and x.get("w")][:10] or L["terms"],
+                     task={"title": s(t.get("title"), 160), "brief": s(t.get("brief"), 900), "steps": [s(x, 300) for x in (t.get("steps") or [])[:8]],
+                           "criteria": [s(x, 200) for x in (t.get("criteria") or [])[:6]]} if t.get("title") else L["task"])
+            tmp = path.with_suffix(".rt")
+            tmp.write_text(json.dumps(L, ensure_ascii=False))
+            tmp.replace(path)
+            log.info("dars qayta tekshirildi: %s %s", area, i)
+    except (AIError, OSError, ValueError, KeyError) as e:
+        log.warning("qayta tekshiruv: %s", e)
+    finally:
+        _rechecking.discard(str(path))
+
+
+async def get_lesson(app, area, i):
+    plan = await get_plan(app, area)
+    path = COURSE_DIR / f"{ckey(area)}.l{i}.json"
+    L = await cached(path, lambda: make_lesson(app, area, plan, i))
+    if not L.get("reviewed") and str(path) not in _rechecking:
+        _rechecking.add(str(path))
+        asyncio.get_running_loop().create_task(recheck_lesson(app, area, i, path))
+    return L
+
+
+async def get_exam(app, area):
+    plan = await get_plan(app, area)
+    return await cached(COURSE_DIR / f"{ckey(area)}.exam.json", lambda: make_exam(app, area, plan))
+
+
+def clean_title(t):
+    """«2-dars. …», «(2-dars)» kabi takrorlarni olib tashlash — raqam saytda alohida ko‘rsatiladi."""
+    t = re.sub(r"^\s*\d+\s*-?\s*dars\s*[.:—-]*\s*", "", str(t or ""), flags=re.I)
+    return re.sub(r"\s*\(\s*\d+\s*-?\s*dars\s*\)\s*$", "", t, flags=re.I).strip() or str(t or "")
+
+
+def public_quiz(qs):
+    """To‘g‘ri javoblar brauzerga yuborilmaydi — tekshirish serverda (test va imtihonni aldab bo‘lmasin)."""
+    return [{"q": q["q"], "o": q["o"]} for q in qs]
+
+
+async def body_of(request):
+    try:
+        b = await request.json()
+        return b if isinstance(b, dict) else {}
+    except ValueError:
+        return {}
+
+
+async def course_plan(request):
+    area = area_ok((await body_of(request)).get("area"))
+    if not area:
+        return err("Yo‘nalishni tanlang")
+    try:
+        P = dict(await get_plan(request.app, area))
+        P["lessons"] = [{**x, "title": clean_title(x["title"])} for x in P["lessons"]]
+        return web.json_response(P)
+    except AIError as e:
+        return err(str(e), 503)
+
+
+def lesson_no(b):
+    try:
+        i = int(b.get("i"))
+    except (TypeError, ValueError):
+        return -1
+    return i if 0 <= i < N_LESSONS else -1
+
+
+async def course_lesson(request):
+    b = await body_of(request)
+    area, i = area_ok(b.get("area")), lesson_no(b)
+    if not area or i < 0:
+        return err("Dars topilmadi", 404)
+    if limited("cl:" + client_ip(request), 60, 60):
+        return err("Juda ko‘p so‘rov", 429)
+    try:
+        L = await get_lesson(request.app, area, i)
+    except AIError as e:
+        return err(str(e), 503)
+    out = {k: v for k, v in L.items() if k not in ("quiz", "reviewed")}
+    out["title"] = clean_title(L["title"])
+    out["quiz"] = public_quiz(L["quiz"])
+    out["img"] = f"/api/course/img/{ckey(area)}/{i}"
+    return web.json_response(out)
+
+
+def grade(qs, ans):
+    ans = ans if isinstance(ans, list) else []
+    res = []
+    for k, q in enumerate(qs):
+        v = ans[k] if k < len(ans) else None
+        res.append({"ok": isinstance(v, int) and not isinstance(v, bool) and v == q["a"], "a": q["a"], "why": q.get("why", "")})
+    return round(100 * sum(r["ok"] for r in res) / max(1, len(qs))), res
+
+
+async def course_check(request):
+    """Dars testi yoki yakuniy imtihonni serverda tekshirish."""
+    b = await body_of(request)
+    area = area_ok(b.get("area"))
+    if not area:
+        return err("Yo‘nalishni tanlang")
+    try:
+        if b.get("exam"):
+            qs = (await get_exam(request.app, area))["quiz"]
+        else:
+            i = lesson_no(b)
+            p = COURSE_DIR / f"{ckey(area)}.l{i}.json"
+            if i < 0 or not p.exists():
+                return err("Dars topilmadi", 404)
+            qs = json.loads(p.read_text())["quiz"]
+    except AIError as e:
+        return err(str(e), 503)
+    pct, res = grade(qs, b.get("answers"))
+    u = user_of(request)
+    if u and pct >= 70:
+        event(u["id"], "exam" if b.get("exam") else "lesson")
+    return web.json_response({"pct": pct, "pass": pct >= 70, "res": res})
+
+
+async def course_exam(request):
+    area = area_ok((await body_of(request)).get("area"))
+    if not area:
+        return err("Yo‘nalishni tanlang")
+    try:
+        ex = await get_exam(request.app, area)
+    except AIError as e:
+        return err(str(e), 503)
+    return web.json_response({"quiz": public_quiz(ex["quiz"])})
+
+
+IMGGEN = os.environ.get("IMGGEN_URL", "http://127.0.0.1:8130")
+
+
+async def course_img(request):
+    """Dars rasmi: serverdagi lokal rasm generatori (SDXL) bir marta chizadi, keyin fayldan beriladi."""
+    key, i = request.match_info["key"], request.match_info["i"]
+    if not re.fullmatch(r"[0-9a-f]{12}", key) or not i.isdigit():
+        raise web.HTTPNotFound()
+    img = COURSE_DIR / f"{key}.l{i}.webp"
+    if not img.exists():
+        src = COURSE_DIR / f"{key}.l{i}.json"
+        if not src.exists():
+            raise web.HTTPNotFound()
+        L = json.loads(src.read_text())
+        lock = _course_locks.setdefault(str(img), asyncio.Lock())
+        async with lock:
+            if not img.exists():
+                prompt = (L.get("image") or L.get("title", "")) + ", clean flat vector illustration, soft blue palette, friendly, no text, no letters"
+                try:
+                    async with request.app["http"].post(f"{IMGGEN}/gen", json={"prompt": prompt, "style": "illustration"},
+                                                        timeout=aiohttp.ClientTimeout(total=150)) as r:
+                        if r.status != 200:
+                            raise web.HTTPServiceUnavailable()
+                        img.write_bytes(await r.read())
+                except (aiohttp.ClientError, asyncio.TimeoutError):
+                    raise web.HTTPServiceUnavailable()
+    return web.FileResponse(img, headers={"Cache-Control": "public, max-age=604800", "Content-Type": "image/webp"})
+
+
+TTS_DIR = BASE / "data" / "tts"
+TTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+async def tts(request):
+    """O‘zbekcha tabiiy ovoz (brauzerlarda o‘zbek ovozi yo‘q). Natija keshlanadi."""
+    if limited("tts:" + client_ip(request), 40, 60):
+        return err("Juda ko‘p so‘rov", 429)
+    b = await body_of(request)
+    text = re.sub(r"\s+", " ", s(b.get("text"), 2500)).strip()
+    if not text:
+        return err("Matn yo‘q")
+    voice = "uz-UZ-SardorNeural" if b.get("voice") == "m" else "uz-UZ-MadinaNeural"
+    f = TTS_DIR / (hashlib.sha1((voice + text).encode()).hexdigest() + ".mp3")
+    if not f.exists():
+        try:
+            import edge_tts
+            tmp = f.with_name(f"{f.stem}.{secrets.token_hex(4)}.tmp")
+            await asyncio.wait_for(edge_tts.Communicate(text, voice, rate="-5%").save(str(tmp)), 60)
+            if f.exists():
+                tmp.unlink(missing_ok=True)
+            else:
+                tmp.replace(f)
+        except Exception as e:  # noqa: BLE001
+            log.warning("TTS: %s", e)
+            return err("Ovoz tayyorlab bo‘lmadi", 503)
+    return web.FileResponse(f, headers={"Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=604800"})
+
+
+@ai_handler("coach", 15)
+async def ai_coach(app, b, lang):
+    """Dars bo‘yicha AI ustoz suhbati (mentor o‘rniga): tushuntiradi, misol beradi, tushunganini tekshiradi."""
+    area, i = area_ok(b.get("area")), lesson_no(b)
+    p = COURSE_DIR / f"{ckey(area)}.l{i}.json"
+    L = json.loads(p.read_text()) if area and i >= 0 and p.exists() else {}
+    ctx = "\n".join(f"[{k + 1}] {x['t']}: {x['x']} Misol: {x.get('ex', '')}" for k, x in enumerate(L.get("sections", [])))
+    hist = [f"{'O‘quvchi' if m.get('me') else 'Ustoz'}: {s(m.get('t'), 500)}" for m in (b.get("history") or [])[-8:] if isinstance(m, dict)]
+    sys_ = TEACHER + ("Hozir o‘quvchi bilan yakkama-yakka darsdasan. Savolga aniq va to‘liq javob ber: avval oddiy tushuntirish, "
+                      "keyin misol, kerak bo‘lsa qadamlar. Oxirida tushunganini tekshirish uchun bitta qisqa savol ber. Dars matniga tayan, "
+                      "yetmasa umumiy kasbiy bilimdan foydalan. Darsga aloqasiz yoki zararli savolni muloyim rad et. "
+                      'JSON: {"a": "javob", "check": "tekshiruv savoli", "followup": ["keyingi savol 1", "keyingi savol 2"]}')
+    usr = f"Yo‘nalish: {area}\nDars: {L.get('title', '')}\n{ctx}\nSuhbat:\n" + "\n".join(hist) + f"\nSavol: {s(b.get('q'), 800)}"
+    r = await llm_json(app, sys_, usr, lang, 1500, 0.3)
+    return {"a": s(r.get("a"), 3000), "check": s(r.get("check"), 300), "followup": [s(x, 120) for x in (r.get("followup") or [])[:3]]}
+
+
 def make_app():
     init_db()
     app = web.Application(middlewares=[headers_mw], client_max_size=10 * 1024 * 1024)
@@ -1491,6 +2003,13 @@ def make_app():
                      ("review", ai_review), ("interview", ai_interview), ("simplify", ai_simplify), ("team", ai_team), ("intake", ai_intake), ("helper", ai_helper)):
         r.add_post(f"/api/ai/{name}", fn)
     r.add_post("/api/stt", stt)
+    r.add_post("/api/course/plan", course_plan)
+    r.add_post("/api/course/lesson", course_lesson)
+    r.add_post("/api/course/check", course_check)
+    r.add_post("/api/course/exam", course_exam)
+    r.add_get("/api/course/img/{key}/{i}", course_img)
+    r.add_post("/api/tts", tts)
+    r.add_post("/api/ai/coach", ai_coach)
     r.add_static("/", WWW, show_index=False)
     return app
 
