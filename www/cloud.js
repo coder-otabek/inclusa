@@ -1,4 +1,23 @@
 'use strict';
+/* Brauzer oynasi (confirm) o‘rniga sayt ichidagi tasdiqlash oynasi.
+   confirm() sinxron bo‘lgani uchun: birinchi chaqiruvda oyna ochiladi va false qaytadi; «Ha» bosilsa
+   javob eslab qolinadi va o‘sha tugma qayta bosiladi — ikkinchi chaqiruvda true qaytadi. */
+(()=>{let last=null,okFor=null;const ok=new Set();
+ document.addEventListener('click',e=>{if(!e.isTrusted)return;const t=e.target.closest('button,a,[data-act]');if(t!==okFor){ok.clear();okFor=null}last=t},true);
+ const label=m=>/chiq/i.test(m)?['Chiqish',0]:/o‘chiril/i.test(m)?['O‘chirish',1]:/qaytarib/i.test(m)?['Qaytarib olish',1]:/tugatil/i.test(m)?['Tugatish',0]:['Ha',0];
+ window.confirm=function(msg){msg=String(msg||'');if(ok.has(msg))return true;const target=last;
+  let d=document.getElementById('cfdlg');if(!d){d=document.createElement('dialog');d.id='cfdlg';d.className='cfdlg';d.setAttribute('aria-labelledby','cfm');document.body.append(d)}
+  const [lb,danger]=label(msg);
+  d.innerHTML=`<p id="cfm" class="cfm"></p><div class="cfa"><button type="button" class="btn sec" data-cf="no">Bekor qilish</button><button type="button" class="btn${danger?' danger':''}" data-cf="ok">${lb}</button></div>`;
+  d.querySelector('#cfm').textContent=msg;
+  d.querySelector('[data-cf=no]').onclick=()=>d.close();
+  d.querySelector('[data-cf=ok]').onclick=()=>{d.close();ok.add(msg);
+   // sahifa qayta chizilgan bo‘lsa, o‘sha vazifadagi tugma (data-act / data-v) qaytadan topiladi
+   let t=target;if(t&&!t.isConnected&&t.dataset?.act){const q=`[data-act="${CSS.escape(t.dataset.act)}"]`+(t.dataset.v!=null?`[data-v="${CSS.escape(t.dataset.v)}"]`:'');t=[...document.querySelectorAll(q)].find(x=>x.offsetParent)||document.querySelector(q)}
+   okFor=t;if(t&&t.isConnected)t.click()};
+  d.onclose=()=>{try{(target&&target.isConnected?target:document.body).focus()}catch(e){}};
+  d.showModal();setTimeout(()=>d.querySelector(danger?'[data-cf=no]':'[data-cf=ok]')?.focus(),20);return false};
+})();
 /* INCLUSA: server, hisob va AI funksiyalari. index.html dagi global holatni (S, ACT, PAGES...) kengaytiradi. */
 (()=>{
 const api=async(path,o={})=>{

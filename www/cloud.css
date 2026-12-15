@@ -368,3 +368,9 @@ html.lens-on .shell input,html.lens-on .shell select,html.lens-on .shell textare
 .pchip[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 .pcount{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--green);color:#04130B;font-size:.75rem;font-weight:800}
 .jdirt{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface2);cursor:pointer;line-height:1.5}.jdirt input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
+/* sayt ichidagi tasdiqlash oynasi */
+.cfdlg{position:fixed;inset:0;margin:auto;height:fit-content;width:min(420px,calc(100vw - 32px));padding:22px;border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text);box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.cfdlg::backdrop{background:rgba(0,0,0,.55)}
+.cfm{font-size:1.125rem;line-height:1.5;font-weight:600;margin:0 0 18px}
+.cfa{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.btn.danger{background:var(--error);border-color:var(--error);color:#1a0505}
