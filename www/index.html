@@ -471,12 +471,24 @@ function employer(){
 const PAGES={home,careers,learn,tasks,portfolio,jobs,finance,mentors,profile};
 const route=()=>location.hash.replace(/^#\/?/,'');
 function apply(){const r=document.documentElement;r.style.setProperty('--fs',S.prefs.size+'px');r.dataset.theme=S.prefs.theme==='light'?'light':'dark';r.dataset.contrast=S.prefs.contrast?'high':'';r.dataset.motion=S.prefs.motion?'off':''}
+/* Qayta chizishda formalardagi yozilganlar saqlanadi (aks holda brauzer eski loginni qayta to‘ldirib yuborardi).
+   Yuborilgan forma muvaffaqiyatli tugasa tozalanadi; xato bo‘lsa yozilgan qoladi. */
+window.__fdrop=new Set();window.__keepAll=false;let __fsnap=null;
+const fkey=el=>{const f=el.closest('form'),fk=f?(f.dataset.form||f.id||'f'):'-',n=el.id||el.name;if(!n)return '';return fk+'|'+n+(el.type==='radio'?'='+el.value:'')};
+function snapForms(){const m=new Map();document.querySelectorAll('#app input,#app textarea,#app select').forEach(el=>{if(['file','hidden','submit','button'].includes(el.type))return;const k=fkey(el);if(!k)return;
+ const ck=el.type==='checkbox'||el.type==='radio';m.set(k,{ck,v:ck?el.checked:el.value,s:el.selectionStart??null,e:el.selectionEnd??null})});return m}
+function restoreForms(snap){if(!snap)return;const drop=window.__keepAll?new Set():window.__fdrop;
+ document.querySelectorAll('#app input,#app textarea,#app select').forEach(el=>{const k=fkey(el),o=k&&snap.get(k);if(!o||drop.has(k.split('|')[0]))return;
+  if(o.ck){el.checked=o.v}else if(el.value!==o.v&&(el.value===''||el.value===el.defaultValue)){el.value=o.v}});
+ if(!window.__keepAll)window.__fdrop.clear()}
+document.addEventListener('submit',e=>{const f=e.target;if(f.closest&&f.closest('#app'))window.__fdrop.add(f.dataset.form||f.id||'f')},true);
 function render(){
+ const __r=route(),__snap=__fsnap&&__fsnap.r===__r?snapForms():null;__fsnap={r:__r};
  apply();const r=route();
  if(r==='start'&&S.user){location.hash='#/home';return}
  if(!r&&!S.user&&!S.guest){document.title='INCLUSA — O‘rganishdan daromadgacha';$('#app').innerHTML=landing();mount();return}
  const p=r==='start'||r==='employer'||PAGES[r]?r:'home';
- document.title=(TITLES[p]||'')+' — INCLUSA';$('#app').innerHTML=shell(p,p==='start'?onboarding():p==='employer'?employer():PAGES[p]());
+ document.title=(TITLES[p]||'')+' — INCLUSA';$('#app').innerHTML=shell(p,p==='start'?onboarding():p==='employer'?employer():PAGES[p]());restoreForms(__snap);
  const c=$('.chat');if(c)c.scrollTop=c.scrollHeight;
  slide();mount();
 }
@@ -743,6 +755,6 @@ Object.assign(ACT,{
 addEventListener('keydown',e=>{if(e.key==='Escape'&&bell){bell=false;update()}});
 render();
 </script>
-<script src="cloud.js?v=65"></script>
+<script src="cloud.js?v=66"></script>
 </body>
 </html>

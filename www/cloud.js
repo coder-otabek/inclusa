@@ -31,7 +31,8 @@ const lc=()=>({'Ruscha':'ru','Inglizcha':'en'})[S.lang]||'uz';
 const live=document.createElement('div');live.id='say';live.className='sr';live.setAttribute('aria-live','polite');document.body.append(live);
 const say=t=>{live.textContent='';setTimeout(()=>live.textContent=t,80)};
 const fail=e=>{toast(e.message||'Xato',1);if(e.status===401){ME=null;location.hash='#/login'}};
-const run=async(key,fn)=>{if(busy[key])return;busy[key]=1;update();try{await fn()}catch(e){fail(e)}finally{delete busy[key];update()}};
+const run=async(key,fn)=>{if(busy[key])return;busy[key]=1;const subm=[...window.__fdrop];window.__keepAll=true;try{update()}finally{window.__keepAll=false}
+ try{await fn()}catch(e){subm.forEach(k=>window.__fdrop.delete(k));fail(e)}finally{delete busy[key];update()}};
 const spin=(k,t,b)=>busy[k]?`<span class="spin" aria-hidden="true"></span>${b||'Tayyorlanmoqda…'}`:t;
 const list=a=>a&&a.length?`<ul class="points">${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
 const needAI=()=>AI?'':'<p class="small" style="color:var(--warn)">AI hozir ulanmagan. Keyinroq urinib ko‘ring.</p>';
