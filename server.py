@@ -361,6 +361,15 @@ def take_code(email, kind, code):
     return None
 
 
+def mask(v):
+    """Logga to‘liq email/telefon yozilmaydi: otab***033@gmail.com"""
+    v = str(v or "")
+    if "@" in v:
+        a, d = v.split("@", 1)
+        return (a[:4] + "***" + a[-3:] if len(a) > 7 else a[:2] + "***") + "@" + d
+    return v[:3] + "***" + v[-3:] if len(v) > 6 else "***"
+
+
 def norm_email(v):
     v = str(v or "").strip().lower()[:200]
     return v if EMAIL_RE.match(v) else ""
@@ -484,7 +493,8 @@ async def resend_code(request):
         return err("Kod juda ko‘p so‘raldi. 10 daqiqadan keyin urining", 429)
     with db() as c:
         u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
-    # bor-yo‘qligini oshkor qilmaslik uchun javob har doim bir xil
+    if not u:  # inklyuziv platforma: noaniq javobdan ko‘ra aniq yo‘l-yo‘riq muhimroq
+        return err("Bu email bilan hisob topilmadi. Yozilishini tekshiring yoki «Ro‘yxatdan o‘tish»ni tanlang", 404)
     if u and (kind == "reset" and u["email_ok"] or kind == "verify" and not u["email_ok"]):
         try:
             await send_code(email, kind)
@@ -504,6 +514,7 @@ async def reset_pw(request):
     bad = take_code(email, "reset", b.get("code"))
     if bad:
         return err(bad)
+    log.info("parol tiklandi (%s)", mask(email))
     with db() as c:
         c.execute("UPDATE users SET pw=? WHERE email=?", (hash_pw(pw), email))
         u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
@@ -531,8 +542,12 @@ async def login(request):
             u = c.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
         else:
             u = None
-    if not u or (phone not in TEST_PHONES and not check_pw(str(b.get("password") or ""), u["pw"])):
-        if u and u["google"] and not u["pw"]:  # parolsiz (faqat Google) hisob
+    if not u:
+        log.warning("login: hisob topilmadi (%s)", mask(email or phone or raw))
+        return err("Bu email yoki telefon bilan hisob topilmadi. Yozilishini tekshiring yoki «Ro‘yxatdan o‘tish»ni tanlang", 401)
+    if phone not in TEST_PHONES and not check_pw(str(b.get("password") or ""), u["pw"]):
+        log.warning("login: parol xato (%s, id=%s)", mask(email or phone), u["id"])
+        if u["google"] and not u["pw"]:  # parolsiz (faqat Google) hisob
             return err("Bu hisob Google orqali ochilgan: Google tugmasi bilan kiring yoki «Parolni unutdingizmi?» orqali parol o‘rnating", 401)
         return err("Login yoki parol noto‘g‘ri", 401)
     if email and not u["email_ok"]:
